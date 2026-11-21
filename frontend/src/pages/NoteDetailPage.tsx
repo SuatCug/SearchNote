@@ -35,7 +35,7 @@ const toTag = (value: string) => `#${value.toLocaleLowerCase('tr').replace(/\s+/
 
 // Beğen dışındaki ikincil aksiyon butonları (gönder, kaydet, paylaş).
 const OUTLINE_BUTTON =
-  'inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-50';
+  'inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-2.5 min-[360px]:px-3.5 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-50';
 
 // Not bilgilerinden tıklanabilir etiketler türetilir; her biri ilgili filtreyle aramayı açar.
 type NoteTag = { label: string; params: Record<string, string> };
@@ -221,7 +221,7 @@ export default function NoteDetailPage() {
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-            <div className="flex items-center gap-4 text-sm text-gray-500">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 whitespace-nowrap text-sm text-gray-500">
               <span className="flex items-center gap-1.5">
                 <Download size={15} /> {pluralize(note.downloadsCount, 'download')}
               </span>
@@ -242,12 +242,12 @@ export default function NoteDetailPage() {
                 <Download size={16} />
                 {downloading ? 'Downloading...' : token ? 'Free Download' : 'Log in to download'}
               </button>
-              <div className="flex items-center gap-2 sm:flex-1">
+              <div className="flex min-w-0 items-center gap-2 sm:flex-1">
                 <button
                   type="button"
                   onClick={handleLike}
                   aria-pressed={note.isLiked}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-4 py-2.5 text-sm font-semibold transition-colors ${
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2.5 min-[360px]:px-4 text-sm font-semibold transition-colors ${
                     note.isLiked
                       ? 'border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100'
                       : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
@@ -267,7 +267,7 @@ export default function NoteDetailPage() {
                     className={OUTLINE_BUTTON}
                   >
                     <Send size={16} />
-                    Send
+                    <span className="hidden min-[360px]:inline">Send</span>
                   </button>
                 )}
                 {/* Kaydet / paylaş satırın en sağında */}

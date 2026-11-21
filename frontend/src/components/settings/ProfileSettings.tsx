@@ -64,7 +64,7 @@ function PhotoRow({ user }: { user: AuthUser }) {
 
   return (
     <SettingsCard>
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <UserAvatar user={user} size="lg" />
         <div className="min-w-0 flex-1">
           <p className="truncate font-bold text-gray-900">{user.fullName}</p>
@@ -74,7 +74,7 @@ function PhotoRow({ user }: { user: AuthUser }) {
               type="button"
               onClick={handleRemove}
               disabled={removing}
-              className="mt-0.5 text-sm font-semibold text-rose-600 hover:text-rose-700 disabled:opacity-60"
+              className="mt-0.5 whitespace-nowrap text-sm font-semibold text-rose-600 hover:text-rose-700 disabled:opacity-60"
             >
               {removing ? 'Removing...' : 'Remove photo'}
             </button>
@@ -84,7 +84,7 @@ function PhotoRow({ user }: { user: AuthUser }) {
           type="button"
           onClick={() => inputRef.current?.click()}
           disabled={isLoading}
-          className="inline-flex h-9 shrink-0 items-center rounded-lg bg-navy-600 px-4 text-[13px] font-bold text-white hover:bg-navy-700 disabled:opacity-60"
+          className="inline-flex h-9 w-full shrink-0 items-center justify-center rounded-lg min-[400px]:w-auto bg-navy-600 px-4 text-[13px] font-bold text-white hover:bg-navy-700 disabled:opacity-60"
         >
           {isLoading ? 'Uploading...' : 'Change photo'}
         </button>

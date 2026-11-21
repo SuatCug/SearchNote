@@ -82,7 +82,7 @@ export default function GroupsPage() {
 
         <div className="flex flex-wrap items-center gap-3">
           {token && (
-            <div className="inline-flex rounded-xl bg-gray-200/80 p-1" role="tablist">
+            <div className="flex w-full rounded-xl bg-gray-200/80 p-1 sm:inline-flex sm:w-auto" role="tablist">
               <TabButton active={tab === 'mine'} onClick={() => setTab('mine')} icon={UserRound}>
                 My Groups
               </TabButton>
@@ -478,11 +478,11 @@ function TabButton({ active, onClick, icon: Icon, badge = 0, badgeTone = 'alert'
       role="tab"
       aria-selected={active}
       onClick={onClick}
-      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm font-semibold transition-colors sm:px-3.5 ${
+      className={`inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-sm font-semibold transition-colors sm:flex-none sm:px-3.5 ${
         active ? 'bg-white text-navy-700 shadow-sm' : 'text-gray-500 hover:text-gray-800'
       }`}
     >
-      <Icon size={15} />
+      <Icon size={15} className="hidden min-[360px]:block" />
       {children}
       {badge > 0 && (
         <span className={`rounded-full px-1.5 py-px text-[11px] ${badgeTone === 'alert' ? 'bg-rose-500 text-white' : 'bg-gray-300 text-gray-700'}`}>

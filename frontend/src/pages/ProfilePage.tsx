@@ -879,11 +879,11 @@ function AllTab({
 
 function GlanceTile({ icon: Icon, value, label }: { icon: LucideIcon; value: number; label: string }) {
   return (
-    <div className="flex items-center gap-2.5 rounded-xl bg-navy-50/60 px-3 py-2.5">
+    <div className="flex items-center gap-2 rounded-xl bg-navy-50/60 px-2.5 py-2.5 min-[360px]:gap-2.5 min-[360px]:px-3">
       <Icon size={17} className="shrink-0 text-navy-600" />
       <span className="min-w-0">
         <span className="block text-[17px] font-extrabold leading-tight text-gray-900">{formatCount(value)}</span>
-        <span className="block truncate text-xs text-gray-500">{label}</span>
+        <span className="block text-xs leading-snug text-gray-500">{label}</span>
       </span>
     </div>
   );

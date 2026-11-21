@@ -50,7 +50,7 @@ export default function GuestNavbar() {
     <header className="sticky top-0 z-50 bg-navy-900 font-sans">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3 lg:gap-4">
         <div className="flex min-w-0 items-center">
-          <Logo light onClick={scrollToTop} />
+          <Logo light compact onClick={scrollToTop} />
         </div>
 
         <div className="flex shrink-0 items-center">

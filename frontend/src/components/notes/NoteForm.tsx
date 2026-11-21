@@ -168,7 +168,7 @@ export default function NoteForm({
               pickFile(e.dataTransfer.files?.[0]);
             }}
             aria-invalid={fieldError('file') ? true : undefined}
-            className={`flex cursor-pointer items-center gap-4 rounded-xl border-[1.5px] border-dashed px-4 py-4 transition-colors ${
+            className={`flex cursor-pointer items-center gap-3 rounded-xl border-[1.5px] border-dashed px-3 py-4 min-[400px]:gap-4 min-[400px]:px-4 transition-colors ${
               dragging
                 ? 'border-navy-500 bg-navy-100'
                 : fieldError('file')
@@ -202,7 +202,7 @@ export default function NoteForm({
                 <X size={18} />
               </button>
             ) : (
-              <span className="shrink-0 text-[15px] font-semibold text-navy-700">Browse</span>
+              <span className="hidden shrink-0 text-[15px] min-[400px]:inline font-semibold text-navy-700">Browse</span>
             )}
           </div>
           <input
@@ -229,7 +229,7 @@ export default function NoteForm({
         error={fieldError('title')}
       />
 
-      <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3">
+      <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <TextField
           id="courseCode"
           label="Course code"

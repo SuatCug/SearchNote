@@ -6,15 +6,18 @@ import logoIcon from '@/assets/logo.png';
 // onClick: karşılama sayfasında logoya basınca en üste kaydırmak için (GuestNavbar).
 // iconOnly: sadece simge, "SearchNote" yazısı olmadan (giriş ekranının fotoğraflı sol paneli).
 // size: simgenin piksel boyu (varsayılan 36).
+// compact: çok dar telefonlarda (360px altı) yazı yarım kesilmesin diye sadece simge görünür (navbarlar).
 export default function Logo({
   light = false,
   iconOnly = false,
   size = 36,
+  compact = false,
   onClick,
 }: {
   light?: boolean;
   iconOnly?: boolean;
   size?: number;
+  compact?: boolean;
   onClick?: () => void;
 }) {
   return (
@@ -28,7 +31,7 @@ export default function Logo({
         className={`shrink-0 ${light ? 'ring-1 ring-white/25' : ''}`}
       />
       {!iconOnly && (
-        <span className={`text-lg font-extrabold tracking-tight truncate ${light ? 'text-white' : 'text-gray-900'}`}>
+        <span className={`text-lg font-extrabold tracking-tight truncate ${compact ? 'hidden min-[360px]:inline' : ''} ${light ? 'text-white' : 'text-gray-900'}`}>
           Search<span className={light ? 'text-sky-300' : 'text-navy-600'}>Note</span>
         </span>
       )}

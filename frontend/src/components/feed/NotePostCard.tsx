@@ -123,7 +123,7 @@ export default function NotePostCard({ note, index = 0 }: { note: NoteCard; inde
             <Link to={`/users/${note.author?._id}`} className="font-semibold text-gray-900 hover:text-navy-700">
               {note.author?.fullName}
             </Link>
-            <span className="text-gray-400"> · {timeAgo(note.createdAt)}</span>
+            <span className="text-gray-400"> · <span className="whitespace-nowrap">{timeAgo(note.createdAt)}</span></span>
           </p>
           <p className="mt-0.5 truncate text-xs text-gray-500">
             {note.university}

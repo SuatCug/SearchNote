@@ -80,9 +80,9 @@ export default function Navbar() {
     <header
       className={`sticky z-50 bg-gradient-to-r from-navy-900 to-navy-700 shadow-md transition-[top] duration-200 ${hidden ? '-top-16' : 'top-0'}`}
     >
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3 md:gap-4">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-3 md:gap-4">
         <div className="flex min-w-0 flex-1 items-center gap-3 md:gap-4">
-          <Logo light />
+          <Logo light compact />
           <div className="hidden md:block min-w-0 flex-1 max-w-md">
             <SearchBox
               inputRef={desktopInputRef}
@@ -94,7 +94,7 @@ export default function Navbar() {
           </div>
         </div>
 
-        <div className="flex items-center gap-1 lg:gap-0.5 shrink-0">
+        <div className="flex items-center gap-0 min-[360px]:gap-1 lg:gap-0.5 shrink-0">
           {/* Telefonda ana sayfa / gruplar / mesajlar / yükleme alt sekme çubuğunda; burada sadece arama ikonu. */}
           <button
             type="button"
