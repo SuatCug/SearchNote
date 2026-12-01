@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import logoIcon from '@/assets/logo.png';
 
-// Uygulama simgesi mobil uygulamayla aynı dosya (proje5 mobil-app/assets/images/logo.png).
+// Uygulama simgesi (2026-12-01: yeni ikon, lacivert zemin üzerinde büyüteçli not kâğıdı).
 // light: koyu (lacivert) arka plan üzerinde; simge kaybolmasın diye ince açık çerçeve, yazı beyaz.
 // onClick: karşılama sayfasında logoya basınca en üste kaydırmak için (GuestNavbar).
 // iconOnly: sadece simge, "SearchNote" yazısı olmadan (giriş ekranının fotoğraflı sol paneli).
