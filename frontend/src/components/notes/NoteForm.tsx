@@ -352,7 +352,7 @@ export default function NoteForm({
                 maxLength={40}
                 value={values.semester}
                 onChange={(v) => setField('semester', v)}
-                placeholder="2025 Fall"
+                placeholder="2026 Fall"
                 error={fieldError('semester')}
               />
               <TextField

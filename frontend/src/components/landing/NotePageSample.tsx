@@ -55,7 +55,7 @@ export default function NotePageSample() {
           <div>
             <p className="m-0 text-xl font-semibold leading-snug text-[#1b1f24]">Final review: heaps & balanced trees</p>
             <p className="m-0 mt-1 text-[#5e6670]">Data Structures · CENG213</p>
-            <p className="m-0 text-sm text-[#5e6670]">METU · Computer Engineering · Fall 2025</p>
+            <p className="m-0 text-sm text-[#5e6670]">METU · Computer Engineering · Fall 2026</p>
           </div>
 
           <div className="flex items-center gap-3">
