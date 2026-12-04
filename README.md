@@ -89,8 +89,11 @@ dönülür. Yeni üyeler e-posta adreslerini doğrulamadan sitede gezemez.
   *Practise this course*) ve her dersin skor çubuğu + zayıf noktaları
 - **Study assistant (`/assistant`):** sohbet tabanlı AI agent. İsteğe göre notlarda arama (kaynak atıflı),
   not bulma, quiz / flashcard hazırlama ("Start" kartı) ve bilgi haritası analizi araçlarını kendisi seçip
-  art arda çalıştırır; adımlar ve cevap akışla (SSE) gelir, sohbetler saklanır. Quiz bitince *Review with the assistant*
-  ile sonuç yorumlatılır. Değerlendirme: `npm run eval:agent` (backend). Ayrıntılar: [docs/ai-agent.md](docs/ai-agent.md)
+  art arda çalıştırır; adımlar ve cevap akışla (SSE) gelir, sohbetler saklanır (90 gün). "Calculus 2'den 5 soru" gibi
+  isteklerde quiz doğrudan *New questions* ile ve istenen sayıda açılır; kartta notun adı ve yükleyeni yazar.
+  Kaynak sayfalar cevabın altında listelenir. Quiz bitince *Review with the assistant* ile sonuç yorumlatılır.
+  Web'de ve mobilde vardır. Davranış kuralları ve değerlendirme seti (`npm run eval:agent`, 41 senaryo):
+  [docs/ai-agent.md](docs/ai-agent.md)
 - Maliyet kontrolü için kullanıcı başına günlük soru / set sınırı; API anahtarı yoksa arama yine çalışır
 
 **👀 Ziyaretçi deneyimi**
@@ -262,7 +265,8 @@ Web sitesiyle **aynı backend'i ve veritabanını** kullanır; hesaplar, notlar,
 APK'yı tanıtım sayfasındaki *Get the Android app* bağlantısından indirebilirsiniz.
 
 - Akış, keşfet, not yükleme / indirme / önizleme, profil, takip, gruplar ve grup sohbeti, birebir mesajlaşma,
-  bildirimler ve Learn with AI (Search inside notes · Quizzes & flashcards · Knowledge map)
+  bildirimler ve Learn with AI (Study assistant · Search inside notes · Quizzes & flashcards · Knowledge map)
+- Study assistant mobilde de akışla çalışır: cevap `expo/fetch` ile parça parça okunur (`src/lib/assistant-stream.ts`)
 - Sadece mobilde: **push bildirimleri** (`expo-notifications`; token'lar `/users/me/push-tokens`, tercihler
   `/users/me/notification-settings` uçlarında) ve yerel Google ile giriş (`idToken`)
 - Paylaşılan not bağlantıları web sitesine gider, böylece uygulaması olmayan da açabilir
