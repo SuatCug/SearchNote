@@ -6,6 +6,7 @@ const aiUsageSchema = new mongoose.Schema({
   day: { type: String, required: true }, // 2026-11-11 (UTC)
   ask: { type: Number, default: 0 },
   study: { type: Number, default: 0 },
+  agent: { type: Number, default: 0 },
   createdAt: { type: Date, default: Date.now, expires: 60 * 60 * 24 * 3 },
 });
 

@@ -9,6 +9,9 @@ import {
   Notification,
   ContactMessage,
   Report,
+  AssistantChat,
+  QuizAttempt,
+  AiUsage,
 } from '../models/index.ts';
 import { removeFile } from './storage.service.ts';
 import { removeNoteAiData } from './noteIndex.service.ts';
@@ -16,7 +19,8 @@ import { disconnectUser } from './realtime.service.ts';
 import { deleteGroupWithContent } from './group.service.ts';
 
 // Hesabı ve kullanıcıya ait her şeyi kalıcı olarak siler (mobil uygulamadaki "Delete account").
-//  - Notları (dosyalarıyla), yorumları, beğenileri, grup mesajları ve birebir konuşmaları silinir.
+//  - Notları (dosyalarıyla), yorumları, beğenileri, grup mesajları, birebir konuşmaları ve yapay zekâ verileri
+//    (asistan sohbetleri, quiz cevapları) silinir.
 //  - Kurucusu olduğu gruplar: başka üye varsa en eski üyeye devredilir, yoksa grup notlarıyla birlikte silinir.
 //  - Diğer kullanıcıların takip / takipçi / engel listelerinden çıkarılır.
 //  - İletişim formu mesajları kalır ama kullanıcıyla bağı koparılır.
@@ -74,6 +78,11 @@ const deleteAccount = async (userId: string) => {
     Notification.deleteMany({ $or: [{ recipient: id }, { actor: id }, { note: { $in: noteIds } }] }),
     ContactMessage.updateMany({ user: id }, { $unset: { user: 1 } }),
     Report.deleteMany({ $or: [{ reporter: id }, { targetType: 'user', target: id }] }),
+    // Yapay zekâ verileri: asistan sohbetleri, quiz cevapları (bilgi haritası) ve günlük kullanım sayaçları.
+    // (Kendi notlarındaki başkalarının cevapları removeNoteAiData ile gider.)
+    AssistantChat.deleteMany({ user: id }),
+    QuizAttempt.deleteMany({ user: id }),
+    AiUsage.deleteMany({ user: id }),
   ]);
 
   await User.deleteOne({ _id: id });

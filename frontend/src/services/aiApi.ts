@@ -1,5 +1,5 @@
 import { baseApi } from './baseApi';
-import type { AiStatus, ApiResponse, AskParams, AskResult, KnowledgeMap, PracticeNote, StudyKind, StudySet } from '@/types/api';
+import type { AiStatus, ApiResponse, AssistantChat, AssistantChatSummary, AskParams, AskResult, KnowledgeMap, PracticeNote, StudyKind, StudySet } from '@/types/api';
 
 export const aiApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
@@ -57,8 +57,27 @@ export const aiApi = baseApi.injectEndpoints({
       query: (args) => ({ url: '/ai/practice', params: args?.q ? { q: args.q } : undefined }),
       providesTags: ['Knowledge'],
     }),
+    // AI asistanı sohbetleri. Mesaj gönderme akışla (SSE) olduğu için RTK Query dışında: lib/assistantStream.ts.
+    getAssistantChats: builder.query<ApiResponse<{ chats: AssistantChatSummary[] }>, void>({
+      query: () => '/ai/agent/chats',
+      providesTags: ['AssistantChats'],
+    }),
+    getAssistantChat: builder.query<ApiResponse<{ chat: AssistantChat }>, string>({
+      query: (id) => `/ai/agent/chats/${id}`,
+      keepUnusedDataFor: 0,
+    }),
+    deleteAssistantChat: builder.mutation<ApiResponse<null>, string>({
+      query: (id) => ({ url: `/ai/agent/chats/${id}`, method: 'DELETE' }),
+      invalidatesTags: ['AssistantChats'],
+    }),
   }),
 });
+
+export const {
+  useGetAssistantChatsQuery,
+  useGetAssistantChatQuery,
+  useDeleteAssistantChatMutation,
+} = aiApi;
 
 export const { useGetAiStatusQuery, useAskNotesQuery, useGetStudySetQuery, usePollStudySetQuery, useRecordQuizAnswerMutation, useGetKnowledgeMapQuery, useGetPracticeListQuery, useUploadStudyFileMutation } =
   aiApi;

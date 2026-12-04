@@ -17,7 +17,8 @@
     "migrate:cloudinary": "node scripts/migrateToCloudinary.ts",
     "clean:orphans": "node scripts/cleanOrphanRefs.ts",
     "seed:people": "node scripts/seedPeople.ts",
-    "seed:people:clear": "node scripts/seedPeople.ts --clear"
+    "seed:people:clear": "node scripts/seedPeople.ts --clear",
+    "eval:agent": "node scripts/evalAgent.ts"
   },
   "keywords": [],
   "author": "",

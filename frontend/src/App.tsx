@@ -29,6 +29,7 @@ import GuidelinesPage from '@/pages/GuidelinesPage';
 import ContactPage from '@/pages/ContactPage';
 import MessagesPage from '@/pages/MessagesPage';
 import AskPage from '@/pages/AskPage';
+import AssistantPage from '@/pages/AssistantPage';
 import KnowledgePage from '@/pages/KnowledgePage';
 import PracticePage from '@/pages/PracticePage';
 
@@ -114,6 +115,8 @@ export default function App() {
         <Route path="/messages/:id" element={<RequireAuth><MessagesPage /></RequireAuth>} />
         {/* Notların içinde arama / soru sorma */}
         <Route path="/ask" element={<RequireAuth><AskPage /></RequireAuth>} />
+        {/* Tek route: yeni sohbet /assistant → /assistant/:id olunca sayfa yeniden mount edilmez (akış kesilmez). */}
+        <Route path="/assistant/:chatId?" element={<RequireAuth><AssistantPage /></RequireAuth>} />
         {/* Quiz / flashcard çalışılabilecek notlar */}
         <Route path="/practice" element={<RequireAuth><PracticePage /></RequireAuth>} />
         {/* Kişisel bilgi haritası (quiz cevaplarından) */}

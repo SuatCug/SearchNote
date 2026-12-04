@@ -214,8 +214,8 @@ const terms: LegalDocument = {
 
 const privacy: LegalDocument = {
   title: 'Privacy Policy',
-  // Ziyaretçi kişi araması açıldığı için (2026-11-14) sadece bu belgenin tarihi güncellendi.
-  updated: '2026-11-14',
+  // 2026-12-04: AI çalışma araçları ve AI asistanı sohbetleri eklendi.
+  updated: '2026-12-04',
   intro:
     'This page explains in plain words what SearchNote knows about you, why, and who can see what. The formal information required by the Turkish Personal Data Protection Law is in the KVKK Notice.',
   sections: [
@@ -250,6 +250,12 @@ const privacy: LegalDocument = {
           heading: 'Messages',
           blocks: [
             'Direct messages and group chat messages, including replies, edits and notes you attach to them.',
+          ],
+        },
+        {
+          heading: 'AI study tools',
+          blocks: [
+            'When you use search inside notes, quizzes, flashcards, the knowledge map or the study assistant, we keep your quiz answers and the topics they cover, the quizzes and flashcards made from a note, and how many AI requests you made each day. Study assistant chats are saved so you can come back to them: your messages, the assistant’s replies and the notes it pointed to. Only you can see your chats, and you can delete any of them.',
           ],
         },
         {
@@ -328,6 +334,8 @@ const privacy: LegalDocument = {
           'Brevo: delivers our emails.',
           'Google: provides "Continue with Google" and the fonts on the website.',
           'Expo: delivers push notifications to the mobile app.',
+          'Anthropic: provides the AI model behind search answers, quizzes, flashcards and the study assistant, and reads the text of scanned or photographed notes. It receives your question or chat message, the earlier messages of that chat, and the note pages needed to answer.',
+          'Voyage AI: turns note pages and search questions into numbers so related pages can be found.',
         ],
         'Some of these services keep data on servers outside Türkiye. The KVKK Notice explains this in more detail.',
       ],
@@ -335,8 +343,8 @@ const privacy: LegalDocument = {
     {
       heading: 'How long we keep information',
       blocks: [
-        'We keep your information while your account is open. When you delete your account, your profile, notes and files, comments, likes, messages, notifications and reports are permanently deleted. Contact form messages are kept without a link to your account so we can follow up on earlier requests.',
-        'Some information is deleted sooner: notifications after 90 days, and one-time codes as soon as they expire, usually within 10 minutes.',
+        'We keep your information while your account is open. When you delete your account, your profile, notes and files, comments, likes, messages, study assistant chats, notifications and reports are permanently deleted. Contact form messages are kept without a link to your account so we can follow up on earlier requests.',
+        'Some information is deleted sooner: notifications after 90 days, study assistant chats 90 days after their last message, daily AI usage counts after 3 days, and one-time codes as soon as they expire, usually within 10 minutes.',
       ],
     },
     {
@@ -353,6 +361,7 @@ const privacy: LegalDocument = {
           'Edit your profile, or remove your profile photo, at any time.',
           'Change the audience of a note, or delete any note or comment you posted.',
           'Remove followers and block users.',
+          'Delete any of your study assistant chats.',
           'Choose which push notifications you get in the mobile app.',
           'Delete your account in Settings.',
         ],
@@ -390,6 +399,7 @@ const kvkk: LegalDocument = {
           'Account security: your password (stored only as a one-way hash), one-time email codes for verification, password reset and account deletion (also stored as hashes), and your Google account ID if you use "Continue with Google".',
           'Content and activity: notes and uploaded files, comments, likes, saved notes, follows, blocked users, study groups and favorite groups, group and direct messages, reports you submit and contact form messages.',
           'Usage: when you were last active, your online status and message read receipts, in-app notifications, and on the mobile app your push notification token and notification preferences.',
+          'Study activity: your questions to the AI tools, study assistant chats, quiz answers and the topics they cover, the knowledge map built from them, and how many AI requests you make each day.',
         ],
       ],
     },
@@ -400,6 +410,7 @@ const kvkk: LegalDocument = {
         [
           'Directly from you, when you sign up, fill in your profile, upload notes, use messaging and groups, submit a report or use the contact form.',
           'Automatically while you use SearchNote, for example your last active time and online status.',
+          'When you use the AI study tools: the questions and messages you write, and the quiz answers you give.',
           'From Google (your name, email address and profile photo), only if you choose to sign in with your Google account.',
         ],
       ],
@@ -412,6 +423,8 @@ const kvkk: LegalDocument = {
           'To show your profile and notes and let other students find them by school, department and course.',
           'To run study groups, comments, follows and messaging.',
           'To send verification, password reset and account deletion emails and, on the mobile app, push notifications.',
+          'To provide the AI study tools you choose to use: answers from note pages, quizzes and flashcards, the study assistant, and the knowledge map that shows which topics you know well and which need more work. The knowledge map and the assistant’s study suggestions come from automated analysis of your quiz answers; they are only shown to you and have no effect on your account or anyone else’s view of you.',
+          'To limit daily AI use so the service stays affordable.',
           'To prevent spam and abuse and to handle reports and copyright complaints.',
           'To answer your contact requests and meet our legal obligations.',
         ],
@@ -422,7 +435,7 @@ const kvkk: LegalDocument = {
       blocks: [
         'We process your personal data on the following grounds listed in Article 5(2) of KVKK:',
         [
-          'It is necessary to set up and perform the service you signed up for (Article 5(2)(c)): your account, profile, notes, groups and messages.',
+          'It is necessary to set up and perform the service you signed up for (Article 5(2)(c)): your account, profile, notes, groups and messages, and the AI study tools when you use them.',
           'It is necessary to comply with our legal obligations (Article 5(2)(ç)), for example answering requests from authorities.',
           'Profile details and notes you share publicly are data you have made public yourself (Article 5(2)(d)).',
           'It is necessary to establish, exercise or defend a right (Article 5(2)(e)), for example in a copyright dispute.',
@@ -437,20 +450,25 @@ const kvkk: LegalDocument = {
         [
           'Other users see your profile and the notes you share according to the visibility you choose: everyone, followers only or a study group. Your email address is never shown publicly.',
           'Service providers that run SearchNote for us: MongoDB Atlas (database), Render (server), Netlify (website hosting), Cloudinary (file and profile photo storage), Brevo (email delivery), Google (sign-in and web fonts) and Expo (mobile push notifications).',
+          'AI providers: Anthropic and Voyage AI. When a note is uploaded, the text of its pages is sent to Voyage AI so the note can be searched, and pages of scanned or photographed notes are sent to Anthropic so their text can be read. When you use the AI study tools, Anthropic also receives your question or assistant message, the earlier messages of that chat and the note pages needed to answer it, and Voyage AI receives your search question. Your name, email address and account details are not sent to them.',
           'Public authorities, when the law requires it.',
         ],
       ],
     },
     {
+      // TODO(hukuk): KVKK md. 9 aktarım dayanağı (2024 değişikliği: yeterlilik kararı yok → standart sözleşme
+      // imzalanıp 5 iş günü içinde Kurum'a bildirim, ya da md. 9/6 arızi aktarım istisnaları) avukatla netleştirilmeli;
+      // seçilen dayanak bu bölüme yazılmalı. Şu an sadece aktarımın varlığı ve kapsamı belirtiliyor.
       heading: 'Transfers abroad',
       blocks: [
-        'The providers listed above store or process data on servers located outside Türkiye, so using SearchNote involves transferring personal data abroad within the meaning of Article 9 of KVKK.',
+        'The providers listed above store or process data on servers located outside Türkiye, so using SearchNote involves transferring personal data abroad within the meaning of Article 9 of KVKK. This includes the AI providers Anthropic and Voyage AI, which process data in the United States and possibly other countries.',
+        'The AI study tools are optional. If you do not use them, your questions, chats and quiz answers are not sent to the AI providers; the pages of notes uploaded to SearchNote are still processed as described above so they can be searched.',
       ],
     },
     {
       heading: 'How long we keep it',
       blocks: [
-        'We keep your data while your account is open. When you delete your account from Settings, your profile, notes and files, comments, likes, group and direct messages, notifications and reports are permanently deleted, and you are removed from other users\' follower and block lists. Study groups you founded are handed over to their oldest member, or deleted if no members remain. Contact form messages are kept without a link to your account. In-app notifications are deleted automatically after 90 days, and one-time email codes expire shortly after they are sent.',
+        'We keep your data while your account is open. When you delete your account from Settings, your profile, notes and files, comments, likes, group and direct messages, notifications and reports are permanently deleted, and you are removed from other users\' follower and block lists. Study groups you founded are handed over to their oldest member, or deleted if no members remain. Contact form messages are kept without a link to your account. Your study assistant chats, quiz answers and AI usage counts are deleted with your account. Study assistant chats are also deleted automatically 90 days after their last message, daily AI usage counts after 3 days, in-app notifications after 90 days, and one-time email codes expire shortly after they are sent.',
       ],
     },
     {

@@ -87,6 +87,10 @@ dönülür. Yeni üyeler e-posta adreslerini doğrulamadan sitede gezemez.
 - **Knowledge map (`/knowledge`):** quiz cevaplarından konu bazında doğru / yanlış takibi, **ders bazında**
   gösterilir: bilgi ağacı, özet sayılar, "Where to focus" (en zayıf dersler, önce tekrar edilecek konular ve
   *Practise this course*) ve her dersin skor çubuğu + zayıf noktaları
+- **Study assistant (`/assistant`):** sohbet tabanlı AI agent. İsteğe göre notlarda arama (kaynak atıflı),
+  not bulma, quiz / flashcard hazırlama ("Start" kartı) ve bilgi haritası analizi araçlarını kendisi seçip
+  art arda çalıştırır; adımlar ve cevap akışla (SSE) gelir, sohbetler saklanır. Quiz bitince *Review with the assistant*
+  ile sonuç yorumlatılır. Değerlendirme: `npm run eval:agent` (backend). Ayrıntılar: [docs/ai-agent.md](docs/ai-agent.md)
 - Maliyet kontrolü için kullanıcı başına günlük soru / set sınırı; API anahtarı yoksa arama yine çalışır
 
 **👀 Ziyaretçi deneyimi**
@@ -326,6 +330,7 @@ npm run dev                 # http://localhost:5173
 | `ANTHROPIC_API_KEY` | Yapay zekâ cevapları, quiz / flashcard ve taranmış sayfa okuma; boşsa bu özellikler kapalıdır (not içi kelime araması yine çalışır) |
 | `AI_MODEL` | Kullanılan Claude modeli (varsayılan `claude-haiku-5-5`) |
 | `AI_DAILY_ASKS` · `AI_DAILY_STUDY_SETS` | Kullanıcı başına günlük soru / yeni set sınırı (varsayılan `40` / `10`) |
+| `AI_DAILY_AGENT_MESSAGES` · `AGENT_MODEL` | Study assistant: kullanıcı başına günlük mesaj sınırı (varsayılan `30`) / model (boşsa `AI_MODEL`) |
 | `VOYAGE_API_KEY` | İsteğe bağlı anlamsal arama (Voyage embeddings + Atlas Vector Search); boşsa sadece kelime araması. Ödeme yöntemi eklenmemiş Voyage hesabı dakikada 3 istekle sınırlıdır (aşınca kelime aramasına düşer) |
 | `VOYAGE_MODEL` | Embedding modeli (varsayılan `voyage-4`, 1024 boyut; ilk 200M token ücretsiz). Değiştirilirse tüm parçalar yeniden işlenmelidir |
 | `VECTOR_MIN_SCORE` | Anlamsal arama benzerlik eşiği (varsayılan `0.68`; ölçümde alakasız sorular 0.59–0.66, alakalılar 0.70–0.84) |
@@ -417,6 +422,8 @@ görür, hiçbir listede çıkmaz ve düzenlemeyle herkese açılamaz.
 | `POST` | `/ai/notes/:id/study/:kind` 🔒 | Çalışma seti: `note-quiz` (notun soruları, `?more=1` yeni tur) · `quiz` (yeni sorular) · `flashcards` · `topic-quiz` (konu pratiği turları) |
 | `POST` | `/ai/notes/:id/quiz/answers` 🔒 | Quiz cevabını kaydet (bilgi haritası) |
 | `GET` | `/ai/practice` · `/ai/knowledge` 🔒 | Quiz listesi (`q` ile arama) / kişisel bilgi haritası |
+| `POST` | `/ai/agent/messages` 🔒 | Study assistant'a mesaj (`message`, isteğe bağlı `chatId`, `noteId`); cevap Server-Sent Events akışıdır (olaylar: docs/ai-agent.md) |
+| `GET` · `DELETE` | `/ai/agent/chats` · `/ai/agent/chats/:id` 🔒 | Kendi asistan sohbetleri: liste / detay / silme |
 | `POST` | `/ai/files` 🔒 | Kişisel çalışma dosyası yükleme (multipart, alan: `file`; isteğe bağlı `title`, `courseCode`). Silme: `DELETE /notes/:id` |
 | `GET` | `/stats` | Herkese açık topluluk sayaçları (tanıtım sayfası) |
 | `POST` | `/contact` | İletişim formu |

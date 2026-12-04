@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAppDispatch, useAppSelector } from '@/app/hooks';
-import { Bookmark, ChevronDown, FileSearch, FileText, HelpCircle, ListChecks, LogOut, Network, Settings, Sparkles, Users } from 'lucide-react';
+import { Bookmark, Bot, ChevronDown, FileSearch, FileText, HelpCircle, ListChecks, LogOut, Network, Settings, Sparkles, Users } from 'lucide-react';
 import { logout } from '@/app/authSlice';
 import { baseApi, SESSION_TAGS } from '@/services/baseApi';
 import UserAvatar from '@/components/users/UserAvatar';
@@ -87,6 +87,9 @@ export default function AvatarMenu() {
             <p className="flex items-center gap-1.5 px-4 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-gray-400">
               <Sparkles size={12} /> Learn with AI
             </p>
+            <Link to="/assistant" onClick={close} className={itemClass}>
+              <Bot size={16} className="text-gray-400" /> Study Assistant
+            </Link>
             <Link to="/ask" onClick={close} className={itemClass}>
               <FileSearch size={16} className="text-gray-400" /> Search Inside Notes
             </Link>

@@ -1,6 +1,6 @@
 import { Link, NavLink, useLocation, useSearchParams } from 'react-router-dom';
 import { useAppSelector } from '@/app/hooks';
-import { Bookmark, Compass, FileSearch, Home, ListChecks, MessageCircle, Network, Sparkles, UserRound, Users } from 'lucide-react';
+import { Bookmark, Bot, Compass, FileSearch, Home, ListChecks, MessageCircle, Network, Sparkles, UserRound, Users } from 'lucide-react';
 import UserAvatar from '@/components/users/UserAvatar';
 import { useGetUnreadCountQuery } from '@/services/messagesApi';
 import { UNREAD_POLL_INTERVAL_MS } from '@/lib/constants';
@@ -68,6 +68,9 @@ export default function FeedSidebar() {
         <p id="sidebar-ai-title" className="flex items-center gap-1.5 px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-gray-400">
           <Sparkles size={14} /> Learn with AI
         </p>
+        <NavLink to="/assistant" className={({ isActive }) => itemClass(isActive)}>
+          <Bot size={20} /> Study assistant
+        </NavLink>
         <NavLink to="/ask" className={({ isActive }) => itemClass(isActive)}>
           <FileSearch size={20} /> Search inside notes
         </NavLink>

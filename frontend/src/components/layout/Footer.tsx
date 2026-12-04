@@ -33,6 +33,7 @@ const COLUMNS = [
   {
     title: 'Study with AI',
     links: [
+      { to: '/assistant', label: 'Study Assistant' },
       { to: '/ask', label: 'Ask your notes' },
       { to: '/practice', label: 'AI Practice' },
       { to: '/knowledge', label: 'Knowledge Map' },

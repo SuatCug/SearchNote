@@ -36,6 +36,8 @@ const limitFromEnv = (name: string, fallback: number) => {
 const DAILY_LIMITS = {
   ask: limitFromEnv('AI_DAILY_ASKS', 40),
   study: limitFromEnv('AI_DAILY_STUDY_SETS', 10),
+  // AI asistanına gönderilen mesaj (her mesaj birkaç model çağrısı yapabilir; bkz. services/agent).
+  agent: limitFromEnv('AI_DAILY_AGENT_MESSAGES', 30),
 };
 
 // Kullanıcının bugünkü hakkından bir tane düşer; hak bittiyse 429.
@@ -768,6 +770,7 @@ const mockFlashcards = (noteText: string): FlashcardItem[] =>
 
 export {
   AI_MODEL,
+  requireClient,
   isAiEnabled,
   isMock,
   canOcr,

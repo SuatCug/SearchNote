@@ -1,17 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, ChevronLeft, ChevronRight, ExternalLink, FileText, ListOrdered, RotateCcw, Sparkles, X } from 'lucide-react';
+import { Bot, Check, ChevronLeft, ChevronRight, ExternalLink, FileText, ListOrdered, RotateCcw, Sparkles, X } from 'lucide-react';
 import MathText from '@/components/common/MathText';
 import Modal from '@/components/common/Modal';
 import StepProgress, { type ProgressStep } from '@/components/common/StepProgress';
 import { useAppDispatch } from '@/app/hooks';
-import { aiApi, useGetStudySetQuery, usePollStudySetQuery, useRecordQuizAnswerMutation } from '@/services/aiApi';
+import { aiApi, useGetAiStatusQuery, useGetStudySetQuery, usePollStudySetQuery, useRecordQuizAnswerMutation } from '@/services/aiApi';
 import { getErrorMessage } from '@/lib/getErrorMessage';
 import type { Flashcard, QuizQuestion, StudyKind } from '@/types/api';
 
 interface StudyModalProps {
   noteId: string;
   kind: StudyKind;
+  // true: 'quiz' doğrudan yeni sorularla açılır, mod seçimi gösterilmez (ör. asistan kartından).
+  skipChooser?: boolean;
+  // İstenen soru / kart sayısı: ilk sette yalnız bu kadarı gösterilir (set yine tam hazırlanır ve önbellekte kalır).
+  count?: number;
   onClose: () => void;
 }
 
@@ -138,8 +142,8 @@ function StudySkeleton({ kind }: { kind: StudyKind }) {
 // Quiz istenince önce mod seçilir (notun soruları / yeni sorular). Quiz bitince "Start over" aynı soruları baştan
 // açar, "Choose another quiz type" bu seçime döner;
 // yeni sorulardan sonra aynı pencerede "konu pratiği"ne (More new questions) geçilebilir.
-export default function StudyModal({ noteId, kind: initialKind, onClose }: StudyModalProps) {
-  const [kind, setKind] = useState<StudyKind | null>(initialKind === 'quiz' ? null : initialKind);
+export default function StudyModal({ noteId, kind: initialKind, skipChooser = false, count, onClose }: StudyModalProps) {
+  const [kind, setKind] = useState<StudyKind | null>(initialKind === 'quiz' && !skipChooser ? null : initialKind);
   // "More questions from the note": notun sorularının ek turları (yine yalnız nottan). Mod seçimine dönünce sıfırlanır.
   const [noteMore, setNoteMore] = useState(false);
   const more = kind === 'note-quiz' && noteMore;
@@ -174,6 +178,8 @@ export default function StudyModal({ noteId, kind: initialKind, onClose }: Study
   if (loading && !progressOpen) setProgressOpen(true);
   if (!loading && progressOpen && error) setProgressOpen(false);
   const closeProgress = useCallback(() => setProgressOpen(false), []);
+  // Sayı sınırı sadece istenen türün ilk setinde geçerli ("More new questions" turları tam boyutludur).
+  const limit = count && set && set.kind === initialKind && !rounds ? count : undefined;
 
   if (!kind) {
     return (
@@ -219,8 +225,9 @@ export default function StudyModal({ noteId, kind: initialKind, onClose }: Study
             key={`${set.kind}-${set.start ?? 0}`}
             noteId={noteId}
             kind={set.kind}
-            questions={set.items}
-            generating={!!set.generating}
+            questions={limit ? set.items.slice(0, limit) : set.items}
+            generating={!!set.generating && (!limit || set.items.length < limit)}
+            expected={limit}
             start={set.start ?? 0}
             // Bitiş ekranındaki "sıradaki adım" (üçüncü buton), aynı türden bir tur daha: notun sorularından sonra yine
             // nottan, öncekileri tekrarlamayan sorular; yeni sorulardan (ve devam turlarından) sonra aynı konulardan
@@ -244,7 +251,7 @@ export default function StudyModal({ noteId, kind: initialKind, onClose }: Study
       ) : set?.kind === 'flashcards' ? (
         <>
           {set.mock && <DemoNotice />}
-          <Flashcards noteId={noteId} cards={set.items} />
+          <Flashcards noteId={noteId} cards={limit ? set.items.slice(0, limit) : set.items} />
         </>
       ) : null}
     </Modal>
@@ -340,6 +347,7 @@ function Quiz({
   questions,
   generating,
   start,
+  expected = EXPECTED_QUESTIONS,
   nextStep,
   onChangeMode,
 }: {
@@ -350,12 +358,15 @@ function Quiz({
   generating: boolean;
   // Konu pratiğinde turun ilk sorusunun sırası.
   start: number;
+  // Üretim sürerken sayaçta gösterilecek toplam (istenen soru sayısı ya da varsayılan 10).
+  expected?: number;
   // Quiz bitince sıradaki adım (ana buton): notun sorularından sonra yeni sorular, yeni sorulardan sonra bir tur daha.
   nextStep?: { label: string; go: () => void };
   // Quiz bitince "Choose another quiz type": mod seçim ekranına dönüş ("Start over" ise aynı soruları baştan açar).
   onChangeMode: () => void;
 }) {
   const [recordAnswer] = useRecordQuizAnswerMutation();
+  const aiEnabled = Boolean(useGetAiStatusQuery().data?.data.enabled);
   const keepOrder = kind === 'note-quiz';
   const rootRef = useRef<HTMLDivElement>(null);
   const [deck, setDeck] = useState(() => deal(questions, keepOrder));
@@ -374,7 +385,7 @@ function Quiz({
   const solutionRef = useRef<HTMLDivElement>(null);
   const finished = index >= deck.length && !generating;
   // Üretim sürerken sayaç beklenen toplamı gösterir; bitince gerçek sayı.
-  const total = generating ? Math.max(deck.length, EXPECTED_QUESTIONS) : deck.length;
+  const total = generating ? Math.max(deck.length, expected) : deck.length;
 
   if (index >= deck.length && generating) {
     return (
@@ -428,6 +439,18 @@ function Quiz({
           {questions.some((q) => q.topic) && (
             <Link to="/knowledge" className="btn-secondary">
               See your knowledge map
+            </Link>
+          )}
+          {/* Sonucu asistana yorumlatma: asistan bu notun bağlamında açılır ve isteği kendisi gönderir. */}
+          {aiEnabled && score < questions.length && (
+            <Link
+              to={`/assistant?${new URLSearchParams({
+                note: noteId,
+                ask: `I just finished a quiz on this note and got ${score} of ${questions.length} right. Which topics should I work on, and where in the note are they explained?`,
+              })}`}
+              className="btn-secondary"
+            >
+              <Bot size={15} /> Review with the assistant
             </Link>
           )}
           {nextStep && (

@@ -1,0 +1,352 @@
+import mongoose from 'mongoose';
+import type Anthropic from '@anthropic-ai/sdk';
+import ApiError from '../../utils/apiError.ts';
+import { Note, User } from '../../models/index.ts';
+import { assertNoteVisible } from '../note.service.ts';
+import { searchNotesContent, type ContentHit } from '../noteIndex.service.ts';
+import { buildKnowledgeMap } from '../knowledge.service.ts';
+import { buildPracticeList, searchPracticeNotes } from '../practice.service.ts';
+
+// AI asistanının araçları. Hepsi sadece okur ya da hazırlık yapar: veri silmez, paylaşmaz, düzenlemez.
+// Güvenlik: araçlar her zaman oturumdaki kullanıcı (ctx.userId) adına çalışır. Model bir not kimliği
+// verse bile görünürlük burada kontrol edilir; not metinleri başka öğrencilerin yazdığı içeriktir ve
+// modele "veri" olarak verilir (bkz. agent.service.ts sistem talimatı).
+
+export type StudyCardKind = 'quiz' | 'note-quiz' | 'flashcards';
+
+export interface AgentSource {
+  n: number;
+  chunkId: string;
+  page: number | null;
+  snippet: string;
+  note: { _id: string; title: string; courseCode?: string; courseName: string; fileType: string };
+}
+
+export type AgentCard =
+  // noteAuthor: notu yükleyenin adı; öğrencinin kendi notuysa 'You'.
+  // count: öğrencinin istediği soru / kart sayısı (yoksa varsayılan 10 / 15).
+  | { type: 'study'; noteId: string; noteTitle: string; noteAuthor?: string; studyKind: StudyCardKind; count?: number }
+  | { type: 'knowledge' };
+
+// Bir mesajın işlenmesi boyunca araçların paylaştığı durum. Kaynak numaraları mesaj içinde tekildir:
+// model cevapta [1], [2] diye atıf yapar, arayüz aynı numaralarla kaynak listesini gösterir.
+export interface ToolContext {
+  userId: string;
+  sources: AgentSource[];
+  cards: AgentCard[];
+  emit: (event: AgentEvent) => void;
+}
+
+export type AgentEvent =
+  | { type: 'chat'; id: string; title: string }
+  | { type: 'step'; tool: string; label: string }
+  | { type: 'sources'; sources: AgentSource[] }
+  | { type: 'card'; card: AgentCard }
+  | { type: 'text'; delta: string }
+  | { type: 'done'; messageId: string; remaining?: number }
+  | { type: 'error'; message: string };
+
+// Modele giden parça metni sınırı (bağlam ve maliyet için).
+const MAX_CHUNK_CHARS = 1500;
+const SEARCH_LIMIT = 8;
+
+// ---------- Şemalar ----------
+
+export const TOOLS: Anthropic.Tool[] = [
+  {
+    name: 'search_notes',
+    description:
+      'Search inside the pages of the notes this student can see (semantic + keyword search) and return the most relevant passages, each with a source number. ' +
+      'Use it for any question about course content. Pass note_id to search only one note (get ids from find_notes), or course to limit the search to a course code or name. ' +
+      'Cite passages in your answer as [n] using the returned numbers.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'What to look for, in the language of the notes if known (2-300 characters).' },
+        note_id: { type: 'string', description: 'Optional. Only search this note.' },
+        course: { type: 'string', description: 'Optional. Course code or course name, e.g. "MAT204".' },
+      },
+      required: ['query'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'find_notes',
+    description:
+      'Find notes by course code, course name or title among the notes this student can see (only notes whose pages are readable). ' +
+      'Returns note ids, titles, courses, the student\'s quiz score on each note and whether a quiz / flashcards are already prepared. ' +
+      'Use it to turn phrases like "my MAT204 notes" or "the linked list note" into note ids.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Course code, course name or words from the title (2-100 characters).' },
+      },
+      required: ['query'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'create_study_set',
+    description:
+      'Offer the student a quiz or flashcards for one note. This shows a "Start" button in the chat; the questions are prepared when the student presses it, in the app\'s study window, and their answers update the knowledge map. ' +
+      'kind: "quiz" = a 10-question quiz of new questions the app writes on the note\'s topics (it opens straight away, no further choice). Use "quiz" whenever the student asks for questions or a quiz without saying which kind, and do not ask them to choose. ' +
+      '"note-quiz" = only when the student explicitly wants the note\'s own questions (e.g. past exam questions in the note); the app finds and extracts them itself, so call this instead of searching for or quoting them. "flashcards" = 15 flashcards. If the student asks for a number of questions or cards, pass it as count (quizzes up to 10, flashcards up to 15). ' +
+      'A set always covers the whole note at its usual level: it cannot be aimed at one topic or made easier or harder, and the same note opens the same set again (after finishing a quiz the student can press "More new questions" for different ones). If the student asks for a topic, difficulty or new questions, say this briefly and honestly instead of promising it. ' +
+      'Call it once per note the student wants to study. Do not write the questions yourself.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        note_id: { type: 'string', description: 'The note id (from find_notes, get_practice_list or a search result).' },
+        kind: { type: 'string', enum: ['note-quiz', 'quiz', 'flashcards'] },
+        count: { type: 'integer', description: 'How many questions or cards the student asked for. Omit for the default (10 questions, 15 cards).' },
+      },
+      required: ['note_id', 'kind'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'get_learning_analysis',
+    description:
+      'Read the student\'s knowledge map, built from the quiz questions they answered: each topic with correct / total answers and a status (strong, learning, weak, untested), ' +
+      'plus the topics to focus on with the reason (for example a weak prerequisite). Use it when the student asks about their weak spots, progress or what to study next.',
+    input_schema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'get_practice_list',
+    description:
+      'List the notes the student studies with: notes they practiced (with quiz score and last time), notes they saved, their own notes and personal study files. ' +
+      'Use it to pick up where they left off or to suggest what to practice.',
+    input_schema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+];
+
+// Arayüzde gösterilen adım etiketleri.
+export const STEP_LABELS: Record<string, string> = {
+  search_notes: 'Searching your notes',
+  find_notes: 'Finding notes',
+  create_study_set: 'Preparing a study set',
+  get_learning_analysis: 'Checking your knowledge map',
+  get_practice_list: 'Looking at your study list',
+};
+
+// ---------- Girdi doğrulama ----------
+// Model şemaya uygun yazar ama girdiye güvenilmez: tipler ve uzunluklar burada da kontrol edilir.
+
+class ToolInputError extends Error {}
+
+const str = (input: Record<string, unknown>, key: string, { min = 1, max = 300, optional = false } = {}) => {
+  const value = input[key];
+  if (value === undefined || value === null || value === '') {
+    if (optional) return undefined;
+    throw new ToolInputError(`"${key}" is required.`);
+  }
+  if (typeof value !== 'string') throw new ToolInputError(`"${key}" must be a string.`);
+  const trimmed = value.trim();
+  if (trimmed.length < min || trimmed.length > max) throw new ToolInputError(`"${key}" must be ${min}-${max} characters.`);
+  return trimmed;
+};
+
+const noteIdOf = (input: Record<string, unknown>, optional = false) => {
+  const id = str(input, 'note_id', { max: 40, optional });
+  if (id !== undefined && !mongoose.isValidObjectId(id)) throw new ToolInputError('"note_id" is not a valid note id.');
+  return id;
+};
+
+// Görünmeyen ya da silinmiş not modele "bulunamadı" olarak döner (varlığı sızdırılmaz).
+const loadVisibleNote = async (id: string, userId: string) => {
+  const note = await Note.findById(id).select('title courseCode courseName group author visibility ai.status').lean();
+  if (!note) throw new ToolInputError('Note not found.');
+  try {
+    await assertNoteVisible(note as Parameters<typeof assertNoteVisible>[0], userId);
+  } catch {
+    throw new ToolInputError('Note not found.');
+  }
+  return note;
+};
+
+// Notu kim yükledi: modele "you" ya da kişinin adı verilir (öğrenci hangi notun seçildiğini anlasın).
+const uploadedBy = (author: { _id?: unknown; fullName?: string } | null | undefined, userId: string) =>
+  author ? (String(author._id) === userId ? 'you (the student)' : author.fullName) : undefined;
+
+const courseLabel = (n: { courseCode?: string | null; courseName?: string | null }) =>
+  [n.courseCode, n.courseName].filter(Boolean).join(' – ') || undefined;
+
+// ---------- Uygulamalar ----------
+
+const addSources = (ctx: ToolContext, hits: ContentHit[]) => {
+  const added: (AgentSource & { text: string; author: ContentHit['note']['author'] })[] = [];
+  for (const hit of hits) {
+    let source = ctx.sources.find((s) => s.chunkId === hit.chunkId);
+    if (!source) {
+      source = {
+        n: ctx.sources.length + 1,
+        chunkId: hit.chunkId,
+        page: hit.page,
+        snippet: hit.snippet,
+        note: {
+          _id: hit.note._id,
+          title: hit.note.title,
+          courseCode: hit.note.courseCode,
+          courseName: hit.note.courseName,
+          fileType: hit.note.fileType,
+        },
+      };
+      ctx.sources.push(source);
+    }
+    added.push({ ...source, text: hit.text, author: hit.note.author });
+  }
+  return added;
+};
+
+const searchNotes = async (input: Record<string, unknown>, ctx: ToolContext) => {
+  const query = str(input, 'query', { min: 2, max: 300 })!;
+  const noteId = noteIdOf(input, true);
+  const course = noteId ? undefined : str(input, 'course', { max: 80, optional: true });
+  if (noteId) {
+    const note = await loadVisibleNote(noteId, ctx.userId);
+    if (note.ai?.status !== 'ready') return { results: [], note: 'This note isn\'t searchable yet (its pages are still being read).' };
+  }
+  const hits = await searchNotesContent({
+    query,
+    viewerId: ctx.userId,
+    noteId,
+    courseCode: course,
+    limit: SEARCH_LIMIT,
+    perNote: noteId ? SEARCH_LIMIT : 2,
+  });
+  if (!hits.length) return { results: [], note: 'No page matched. Try other words or a broader search.' };
+  const added = addSources(ctx, hits);
+  ctx.emit({ type: 'sources', sources: ctx.sources });
+  return {
+    results: added.map((s) => ({
+      source: s.n,
+      note_id: s.note._id,
+      note: s.note.title,
+      course: courseLabel(s.note),
+      uploaded_by: uploadedBy(s.author, ctx.userId),
+      page: s.page,
+      text: s.text.length > MAX_CHUNK_CHARS ? `${s.text.slice(0, MAX_CHUNK_CHARS)}…` : s.text,
+    })),
+  };
+};
+
+const findNotes = async (input: Record<string, unknown>, ctx: ToolContext) => {
+  const query = str(input, 'query', { min: 2, max: 100 })!;
+  const { notes } = await searchPracticeNotes(ctx.userId, query);
+  if (!notes.length) return { notes: [], note: 'No readable note matched. Try a course code or other title words.' };
+  return {
+    notes: notes.map((n) => ({
+      note_id: n._id,
+      title: n.title,
+      course: courseLabel(n),
+      uploaded_by: uploadedBy(n.author, ctx.userId),
+      pages: n.pages,
+      your_score: n.practice ? `${n.practice.correct}/${n.practice.answered} correct` : null,
+      prepared: n.ready,
+    })),
+  };
+};
+
+const createStudySet = async (input: Record<string, unknown>, ctx: ToolContext) => {
+  const noteId = noteIdOf(input)!;
+  const kind = input.kind;
+  if (kind !== 'quiz' && kind !== 'note-quiz' && kind !== 'flashcards') {
+    throw new ToolInputError('"kind" must be one of note-quiz, quiz, flashcards.');
+  }
+  // İstenen sayı: quiz en fazla 10, flashcard en fazla 15 (hazırlanan setin boyutu). Fazlası istenirse üst sınır kullanılır.
+  const max = kind === 'flashcards' ? 15 : 10;
+  const asked = typeof input.count === 'number' && Number.isFinite(input.count) ? Math.round(input.count) : undefined;
+  if (asked !== undefined && asked < 1) throw new ToolInputError('"count" must be at least 1.');
+  const count = asked !== undefined && asked < max ? asked : undefined;
+  const note = await loadVisibleNote(noteId, ctx.userId);
+  const status = note.ai?.status;
+  if (status === 'pending' || status === 'processing') {
+    return { ok: false, reason: 'This note is still being read. The student can try again in a minute.' };
+  }
+  if (status !== 'ready') return { ok: false, reason: 'Study tools aren\'t available for this note (its pages could not be read).' };
+
+  const author = note.author ? await User.findById(note.author).select('fullName').lean() : null;
+  const own = String(note.author) === ctx.userId;
+  const card: AgentCard = { type: 'study', noteId, noteTitle: note.title, noteAuthor: own ? 'You' : author?.fullName, studyKind: kind, ...(count && { count }) };
+  if (!ctx.cards.some((c) => c.type === 'study' && c.noteId === noteId && c.studyKind === kind && c.count === card.count)) {
+    ctx.cards.push(card);
+    ctx.emit({ type: 'card', card });
+  }
+  return {
+    ok: true,
+    note: { title: note.title, course: courseLabel(note), uploaded_by: own ? 'you (the student)' : author?.fullName },
+    items: count ?? max,
+    ...(asked !== undefined && asked > max && { limit: `At most ${max} per set; the student can continue with more after finishing.` }),
+    shown: `A "Start" button for ${kind} on "${note.title}" is shown under your answer. Nothing is generated yet: the set is prepared when the student presses Start, so don't say it is ready.`,
+  };
+};
+
+const MAX_ANALYSIS_TOPICS = 40;
+
+const getLearningAnalysis = async (_input: Record<string, unknown>, ctx: ToolContext) => {
+  const map = await buildKnowledgeMap(ctx.userId);
+  if (!map.totals.answered) {
+    return { answered: 0, note: 'The student has not answered any quiz questions yet, so there is no analysis. Suggest a quiz first.' };
+  }
+  if (!ctx.cards.some((c) => c.type === 'knowledge')) {
+    const card: AgentCard = { type: 'knowledge' };
+    ctx.cards.push(card);
+    ctx.emit({ type: 'card', card });
+  }
+  return {
+    answered: map.totals.answered,
+    topics: map.nodes
+      .filter((n) => n.total > 0)
+      .sort((a, b) => a.correct / a.total - b.correct / b.total)
+      .slice(0, MAX_ANALYSIS_TOPICS)
+      .map((n) => ({ topic: n.name, correct: n.correct, total: n.total, status: n.status, courses: n.courses })),
+    untested_prerequisites: map.nodes.filter((n) => n.status === 'untested').map((n) => n.name),
+    focus: map.focus.map((f) => ({ topic: f.name, status: f.status, why: f.message, start_with: f.recommendedFor, courses: f.courses })),
+  };
+};
+
+const MAX_PRACTICE_NOTES = 30;
+
+const getPracticeList = async (_input: Record<string, unknown>, ctx: ToolContext) => {
+  const { notes } = await buildPracticeList(ctx.userId);
+  return {
+    notes: notes.slice(0, MAX_PRACTICE_NOTES).map((n) => ({
+      note_id: n._id,
+      title: n.title,
+      course: courseLabel(n),
+      why_listed: n.sources,
+      readable: n.status === 'ready',
+      your_score: n.practice ? `${n.practice.correct}/${n.practice.answered} correct` : null,
+      last_practiced: n.practice?.lastAt ?? null,
+      prepared: n.ready,
+    })),
+  };
+};
+
+const HANDLERS: Record<string, (input: Record<string, unknown>, ctx: ToolContext) => Promise<unknown>> = {
+  search_notes: searchNotes,
+  find_notes: findNotes,
+  create_study_set: createStudySet,
+  get_learning_analysis: getLearningAnalysis,
+  get_practice_list: getPracticeList,
+};
+
+// Aracı çalıştırır ve modele gidecek tool_result içeriğini döner. Hatalar modele is_error olarak bildirilir
+// (model düzeltip tekrar deneyebilsin ya da öğrenciye açıklasın); beklenmeyen hatalar loglanır.
+export const runTool = async (
+  name: string,
+  input: unknown,
+  ctx: ToolContext
+): Promise<{ content: string; isError: boolean }> => {
+  const handler = HANDLERS[name];
+  if (!handler) return { content: `Unknown tool: ${name}`, isError: true };
+  const args = input && typeof input === 'object' && !Array.isArray(input) ? (input as Record<string, unknown>) : {};
+  try {
+    return { content: JSON.stringify(await handler(args, ctx)), isError: false };
+  } catch (error) {
+    if (error instanceof ToolInputError) return { content: error.message, isError: true };
+    if (error instanceof ApiError && error.statusCode < 500) return { content: error.message, isError: true };
+    console.error(`Agent tool ${name} failed:`, (error as Error).message);
+    return { content: 'This tool failed because of a server error. Do not retry it; tell the student it is unavailable right now.', isError: true };
+  }
+};

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Layers, ListChecks, Loader2, Search } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Bot, Layers, ListChecks, Loader2, Search } from 'lucide-react';
 import StudyModal from './StudyModal';
 import { useGetAiStatusQuery } from '@/services/aiApi';
 import { useGetNoteQuery } from '@/services/notesApi';
@@ -74,6 +74,14 @@ export default function StudyTools({ note }: StudyToolsProps) {
               className="form-input py-2 pl-9 text-sm"
             />
           </form>
+          {aiEnabled && (
+            <Link
+              to={`/assistant?${new URLSearchParams({ note: note._id })}`}
+              className="mt-3 inline-flex items-center gap-1.5 text-sm font-semibold text-navy-600 hover:underline"
+            >
+              <Bot size={15} /> Study this note with the assistant
+            </Link>
+          )}
           {note.ai?.ocr && (
             <p className="mt-2 text-xs text-gray-400">Text was read from scanned pages, so small mistakes are possible.</p>
           )}

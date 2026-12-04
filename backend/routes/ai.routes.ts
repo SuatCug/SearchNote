@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { body, param, query } from 'express-validator';
 import * as aiController from '../controllers/ai.controller.ts';
+import * as agentController from '../controllers/agent.controller.ts';
 import { createStudyFile } from '../controllers/note.controller.ts';
 import { uploadNoteFile } from '../middlewares/upload.middleware.ts';
 import authenticate from '../middlewares/auth.middleware.ts';
@@ -20,6 +21,20 @@ const askRules = [
 ];
 
 router.get('/status', authenticate, aiController.getStatus);
+
+// AI asistanı (agent): sohbetler + akışla (SSE) mesaj gönderme. Bkz. docs/ai-agent.md.
+router.get('/agent/chats', verifiedOnly, agentController.listChats);
+router.get('/agent/chats/:id', idParamRules, validate, verifiedOnly, agentController.getChat);
+router.delete('/agent/chats/:id', idParamRules, validate, verifiedOnly, agentController.deleteChat);
+router.post(
+  '/agent/messages',
+  verifiedOnly,
+  body('message').isString().trim().isLength({ min: 1, max: 1000 }).withMessage('Write a message (up to 1000 characters).'),
+  body('chatId').optional({ values: 'falsy' }).isMongoId().withMessage('Invalid chat id.'),
+  body('noteId').optional({ values: 'falsy' }).isMongoId().withMessage('Invalid note id.'),
+  validate,
+  agentController.sendMessage
+);
 router.post('/ask', verifiedOnly, askRules, validate, aiController.ask);
 router.post(
   '/notes/:id/study/:kind',

@@ -182,6 +182,49 @@ export interface ContentSource {
   };
 }
 
+// ---------- AI asistanı (agent) ----------
+// Kaynak numarası (n) cevaptaki [n] atıflarıyla eşleşir.
+export interface AssistantSource extends Omit<ContentSource, 'note'> {
+  n: number;
+  note: Omit<ContentSource['note'], 'author'>;
+}
+
+export type AssistantCard =
+  // noteAuthor: notu yükleyen ('You' = öğrencinin kendi notu).
+  | { type: 'study'; noteId: ID; noteTitle: string; noteAuthor?: string; studyKind: 'quiz' | 'note-quiz' | 'flashcards'; count?: number }
+  | { type: 'knowledge' };
+
+export interface AssistantMessage {
+  _id: ID;
+  role: 'user' | 'assistant';
+  text: string;
+  sources?: AssistantSource[];
+  cards?: AssistantCard[];
+  steps?: { tool: string; ok: boolean }[];
+  incomplete?: boolean;
+  createdAt: ISODate;
+}
+
+export interface AssistantChatSummary {
+  _id: ID;
+  title: string;
+  updatedAt: ISODate;
+}
+
+export interface AssistantChat extends AssistantChatSummary {
+  messages: AssistantMessage[];
+}
+
+// POST /ai/agent/messages akışındaki (SSE) olaylar.
+export type AssistantEvent =
+  | { type: 'chat'; id: ID; title: string }
+  | { type: 'step'; tool: string; label: string }
+  | { type: 'sources'; sources: AssistantSource[] }
+  | { type: 'card'; card: AssistantCard }
+  | { type: 'text'; delta: string }
+  | { type: 'done'; messageId: ID }
+  | { type: 'error'; message: string };
+
 // Cevabın bir parçası ve dayandığı kaynakların sırası (sources dizisinde index).
 export interface AnswerSegment {
   text: string;

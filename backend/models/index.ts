@@ -13,3 +13,4 @@ export { StudySet } from './studySet.model.ts';
 export { AiUsage } from './aiUsage.model.ts';
 export { Topic } from './topic.model.ts';
 export { QuizAttempt } from './quizAttempt.model.ts';
+export { AssistantChat } from './assistantChat.model.ts';
