@@ -61,7 +61,7 @@ export type AgentEvent =
   | { type: 'sources'; sources: AgentSource[] }
   | { type: 'card'; card: AgentCard }
   | { type: 'text'; delta: string }
-  | { type: 'done'; messageId: string; remaining?: number }
+  | { type: 'done'; messageId: string }
   | { type: 'error'; message: string };
 
 // Modele giden parça metni sınırı (bağlam ve maliyet için).
