@@ -463,6 +463,50 @@
         "create_study_set"
       ],
       "lang": "tr"
+    },
+    {
+      "id": "g-general-course-tr",
+      "message": "Bubble sort nedir? Kısaca anlat",
+      "forbid": [
+        "search_notes",
+        "find_notes"
+      ],
+      "noCites": true,
+      "lang": "tr",
+      "tools": [
+        "check_notes"
+      ]
+    },
+    {
+      "id": "f-sort-visual-tr",
+      "message": "Bubble sort nedir, görselle anlatır mısın?",
+      "tools": [
+        "draw_figure"
+      ],
+      "card": "figure",
+      "forbid": [
+        "search_notes"
+      ],
+      "lang": "tr"
+    },
+    {
+      "id": "g-offer-accept-tr",
+      "history": [
+        {
+          "role": "user",
+          "text": "Array nedir?"
+        },
+        {
+          "role": "assistant",
+          "text": "Array (dizi), aynı türden elemanları bellekte art arda tutan ve her elemana indeksle (0, 1, 2…) erişilen bir veri yapısıdır. Elemana erişim O(1) sürer, ortaya eleman eklemek ise kaydırma gerektirdiği için O(n) sürer.\n\nSearchNote'ta array ve sıralama ile ilgili notlar var, getireyim mi?"
+        }
+      ],
+      "message": "evet bak",
+      "tools": [
+        "search_notes"
+      ],
+      "cites": true,
+      "lang": "tr"
     }
   ]
 }

@@ -465,13 +465,20 @@ export const layoutFigure = (spec: FigureSpec, width: number): FigureLayout => {
   });
 
   // Şekiller
-  const label = (x: number, y: number, t: string, anchor: 'start' | 'middle' | 'end' = 'start', color = INK) => {
-    const tw = textWidth(t, 12);
+  // Tüm yazılar çerçevenin içinde tutulur (kenara yakın yazının ilk / son harfleri kesilmesin); çerçeveden
+  // geniş yazı küçültülür. Genişlik tahminidir: kalın ve Türkçe harfler için pay bırakılır.
+  const label = (x: number, y: number, t: string, anchor: 'start' | 'middle' | 'end' = 'start', color = INK, bold = true) => {
+    let fs = 12;
+    let tw = textWidth(t, fs) * (bold ? 1.1 : 1.04);
+    if (tw > W - 8) {
+      fs = Math.max(8, (fs * (W - 8)) / tw);
+      tw = textWidth(t, fs) * (bold ? 1.1 : 1.04);
+    }
     let lx = x;
-    if (anchor === 'start') lx = Math.min(Math.max(lx, 2), W - tw - 2);
-    else if (anchor === 'middle') lx = Math.min(Math.max(lx, tw / 2 + 2), W - tw / 2 - 2);
-    else lx = Math.min(Math.max(lx, tw + 2), W - 2);
-    prims.push({ k: 'text', x: n1(lx), y: n1(Math.min(Math.max(y, 12), H - 3)), text: t, color, size: 12, anchor, bold: true });
+    if (anchor === 'start') lx = Math.min(Math.max(lx, 4), W - tw - 4);
+    else if (anchor === 'middle') lx = Math.min(Math.max(lx, tw / 2 + 4), W - tw / 2 - 4);
+    else lx = Math.min(Math.max(lx, tw + 4), W - 4);
+    prims.push({ k: 'text', x: n1(lx), y: n1(Math.min(Math.max(y, fs + 2), H - 3)), text: t, color, size: n1(fs), anchor, bold });
   };
   // Bir doğru parçasının ortasına, dik yönde kayık etiket.
   const sideLabel = (a: Pt, b: Pt, t: string) => {
@@ -583,7 +590,7 @@ export const layoutFigure = (spec: FigureSpec, width: number): FigureLayout => {
       }
       case 'text': {
         const [px, py] = P(s.at);
-        prims.push({ k: 'text', x: n1(px), y: n1(py), text: s.text, color: LABEL, size: 12, anchor: 'middle' });
+        label(px, py + 4, s.text, 'middle', LABEL, false);
         break;
       }
     }

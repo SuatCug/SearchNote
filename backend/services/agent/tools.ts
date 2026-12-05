@@ -74,6 +74,21 @@ export const TOOLS: Anthropic.Tool[] = [
     },
   },
   {
+    name: 'check_notes',
+    description:
+      'Quickly check whether the notes the student can see cover a topic, without reading them. Returns up to 5 candidate notes with title, course and a short snippet. ' +
+      'These are the nearest matches and can be unrelated: judge from the title and snippet whether a note really covers the topic. Nothing is shown to the student. ' +
+      'Use it together with answering a general course question, to decide whether to offer the student related notes.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        topic: { type: 'string', description: 'The topic in a few words, e.g. "array sorting bubble sort" (2-100 characters).' },
+      },
+      required: ['topic'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'find_notes',
     description:
       'Find notes by course code, course name or title among the notes this student can see (only notes whose pages are readable). ' +
@@ -110,8 +125,8 @@ export const TOOLS: Anthropic.Tool[] = [
   {
     name: 'draw_figure',
     description:
-      'Draw a math figure under your answer: a function graph (kind "graph") or a geometry drawing (kind "geometry"). The app draws it exactly from the numbers you give, so a graph always passes through the right points. ' +
-      'Use it when a picture genuinely helps: graphing or comparing functions, roots / intersections / tangents, transformations, inequalities, a triangle, circle or angle problem, vectors, the unit circle. Do not use it for questions a picture does not help with, and draw at most 2 figures per answer. ' +
+      'Draw a figure under your answer: a function graph (kind "graph") or a geometry drawing (kind "geometry"). The app draws it exactly from the numbers you give, so a graph always passes through the right points. ' +
+      'Use it when a picture genuinely helps: graphing or comparing functions, roots / intersections / tangents, transformations, inequalities, a triangle, circle or angle problem, vectors, the unit circle, or a simple diagram made of shapes and text (e.g. array bars with their values for a sorting step, using kind "geometry" with polygons and text). Do not use it for questions a picture does not help with, and draw at most 2 figures per answer. ' +
       'Functions use x as the variable: + - * / ^, parentheses, pi, e, sin cos tan asin acos atan sqrt abs ln log (base 10) exp, e.g. "x^2 - 4", "2*sin(x)", "1/(x-1)". Write * between names ("x*sin(x)", not "xsin(x)"). ' +
       'Coordinates are math coordinates (y up). Any number may also be written as a constant expression string such as "2*pi" or "sqrt(3)/2". Work out the coordinates carefully (e.g. compute roots and intersections first) and mark the important ones as labeled points. ' +
       'x_range / y_range are optional: the app picks a range that fits; set them when a specific window matters (e.g. ["-2*pi", "2*pi"] for trig). Keep labels short ("A", "f(x)", "c = 5", "60°"). ' +
@@ -167,6 +182,7 @@ export const TOOLS: Anthropic.Tool[] = [
 export const STEP_LABELS: Record<string, string> = {
   search_notes: 'Searching your notes',
   find_notes: 'Finding notes',
+  check_notes: 'Checking your notes',
   create_study_set: 'Preparing a study set',
   get_learning_analysis: 'Checking your knowledge map',
   get_practice_list: 'Looking at your study list',
@@ -270,6 +286,24 @@ const searchNotes = async (input: Record<string, unknown>, ctx: ToolContext) => 
       uploaded_by: uploadedBy(s.author, ctx.userId),
       page: s.page,
       text: s.text.length > MAX_CHUNK_CHARS ? `${s.text.slice(0, MAX_CHUNK_CHARS)}…` : s.text,
+    })),
+  };
+};
+
+const CHECK_LIMIT = 5;
+const CHECK_SNIPPET = 200;
+
+// Konu kontrolü: kaynak eklenmez (öğrenciye bir şey gösterilmez), sadece aday notlar ve kısa bir parça döner.
+const checkNotes = async (input: Record<string, unknown>, ctx: ToolContext) => {
+  const topic = str(input, 'topic', { min: 2, max: 100 })!;
+  const hits = await searchNotesContent({ query: topic, viewerId: ctx.userId, limit: CHECK_LIMIT, perNote: 1 });
+  if (!hits.length) return { notes: [], note: 'No note matched this topic.' };
+  return {
+    notes: hits.map((h) => ({
+      note_id: h.note._id,
+      title: h.note.title,
+      course: courseLabel(h.note),
+      snippet: h.snippet.replace(/\s+/g, ' ').trim().slice(0, CHECK_SNIPPET),
     })),
   };
 };
@@ -393,6 +427,7 @@ const getPracticeList = async (_input: Record<string, unknown>, ctx: ToolContext
 const HANDLERS: Record<string, (input: Record<string, unknown>, ctx: ToolContext) => Promise<unknown>> = {
   search_notes: searchNotes,
   find_notes: findNotes,
+  check_notes: checkNotes,
   create_study_set: createStudySet,
   get_learning_analysis: getLearningAnalysis,
   get_practice_list: getPracticeList,
