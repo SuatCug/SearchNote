@@ -2,7 +2,7 @@ import asyncHandler, { type AuthedRequest } from '../utils/asyncHandler.ts';
 import ApiError from '../utils/apiError.ts';
 import { Note, Summary, User } from '../models/index.ts';
 import { saveNoteFile, removeFile } from '../services/storage.service.ts';
-import { enqueueNoteIndex } from '../services/noteIndex.service.ts';
+import { enqueueNoteIndex, removeNoteAiData } from '../services/noteIndex.service.ts';
 import { renderSummaryPdf, type SummaryContent } from '../services/agent/summary.ts';
 
 // AI asistanının özetleri (create_summary aracı): PDF indirme ve "Save to my study files".
@@ -38,8 +38,11 @@ const downloadSummaryPdf = asyncHandler<AuthedRequest>(async (req, res) => {
 const saveSummary = asyncHandler<AuthedRequest>(async (req, res) => {
   const summary = await loadOwnSummary(String(req.params.id), req.user.id);
   if (summary.savedNote) {
-    const existing = await Note.findOne({ _id: summary.savedNote, author: req.user.id }).select('title courseCode fileType');
-    if (existing) {
+    const existing = await Note.findOne({ _id: summary.savedNote, author: req.user.id }).select('+fileUrl title courseCode fileType');
+    // İlk sürümde dosya uzantısız kaydedildi (okunamıyordu): o kayıt silinip aşağıda yeniden oluşturulur.
+    if (existing && !existing.fileUrl?.endsWith('.pdf')) {
+      await Promise.all([removeFile(existing.fileUrl), removeNoteAiData([existing._id]), Note.deleteOne({ _id: existing._id })]);
+    } else if (existing) {
       res.json({ success: true, message: 'Already in your study files.', data: { note: { _id: existing._id, title: existing.title, courseCode: existing.courseCode, fileType: existing.fileType } } });
       return;
     }
@@ -53,7 +56,7 @@ const saveSummary = asyncHandler<AuthedRequest>(async (req, res) => {
   if (count >= MAX_STUDY_FILES) throw new ApiError(409, `You can keep up to ${MAX_STUDY_FILES} files. Delete an old one first.`);
 
   const pdf = await pdfOf(summary);
-  const fileUrl = await saveNoteFile(pdf, 'pdf');
+  const fileUrl = await saveNoteFile(pdf, '.pdf'); // uzantı noktalı (getExtension ile aynı)
   const title = summary.title.slice(0, 150);
   let note;
   try {

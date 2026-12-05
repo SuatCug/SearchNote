@@ -8,7 +8,7 @@ const MAX_FILE_SIZE = (parseInt(process.env.MAX_FILE_SIZE_MB ?? '', 10) || 25) *
 const MAX_AVATAR_SIZE = 2 * 1024 * 1024;
 // Telefonla çekilen sayfalar ("pages" alanı): en fazla bu kadar fotoğraf tek PDF'e çevrilir.
 const MAX_SCAN_PAGES = 30;
-const SCAN_EXTENSIONS = ['jpg', 'jpeg', 'png'];
+const SCAN_EXTENSIONS = ['.jpg', '.jpeg', '.png']; // getExtension noktalı döner
 
 // Dosyalar önce belleğe alınır; doğrulama başarılı olursa controller storage servisi ile kalıcı hale getirir.
 // Böylece validasyon hatasında diskte artık dosya kalmaz.
