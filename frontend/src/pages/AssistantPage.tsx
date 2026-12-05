@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowRight, ArrowUp, Bot, Check, History, Layers, ListChecks, Loader2, Network, Plus, Square, Trash2, X } from 'lucide-react';
+import { ArrowRight, ArrowUp, Bot, Check, FileText, History, Layers, ListChecks, Loader2, Network, Plus, Square, Trash2, X } from 'lucide-react';
 import PageLayout from '@/components/layout/PageLayout';
 import Alert from '@/components/common/Alert';
-import StudyModal from '@/components/notes/StudyModal';
+import StudyModal, { ChatQuizModal } from '@/components/notes/StudyModal';
+import FigureCard from '@/components/ai/FigureCard';
+import SummaryCard from '@/components/ai/SummaryCard';
 import { useDialog } from '@/components/common/DialogProvider';
 import { useAppDispatch, useAppSelector } from '@/app/hooks';
 import { aiApi, useDeleteAssistantChatMutation, useGetAiStatusQuery, useGetAssistantChatQuery, useGetAssistantChatsQuery } from '@/services/aiApi';
@@ -11,7 +13,10 @@ import { useGetNoteQuery } from '@/services/notesApi';
 import { AssistantRequestError, streamAssistantMessage } from '@/lib/assistantStream';
 import { getErrorMessage } from '@/lib/getErrorMessage';
 import { timeAgo } from '@/lib/format';
-import type { AssistantCard, AssistantMessage, AssistantSource, StudyKind } from '@/types/api';
+import type { AssistantCard, AssistantMessage, AssistantSource, QuizQuestion, StudyKind } from '@/types/api';
+
+// Açılacak çalışma penceresi: nottan quiz / flashcard ya da asistanın sohbette yazdığı konu quizi.
+type StudyRequest = { noteId: string; kind: StudyKind; count?: number } | { topic: string; questions: QuizQuestion[] };
 
 // AI asistanı: öğrenci doğal dille yazar, asistan notlarda arama, not bulma, quiz / flashcard hazırlama ve
 // bilgi haritasını okuma araçlarından gerekenleri seçip çalıştırır. Cevap akışla gelir (lib/assistantStream.ts);
@@ -238,7 +243,7 @@ export default function AssistantPage() {
     if (nearBottom.current) endRef.current?.scrollIntoView({ block: 'end' });
   }, [thread.messages.length, live?.text, live?.steps.length, live?.cards.length]);
 
-  const [study, setStudy] = useState<{ noteId: string; kind: StudyKind; count?: number } | null>(null);
+  const [study, setStudy] = useState<StudyRequest | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
 
   const loadingChat = !!chatId && thread.id !== chatId && !chatQuery.isError;
@@ -339,7 +344,31 @@ export default function AssistantPage() {
         </div>
       </div>
 
-      {study && <StudyModal noteId={study.noteId} kind={study.kind} count={study.count} skipChooser onClose={() => setStudy(null)} />}
+      {/* "Review with the assistant": pencere kapanır, değerlendirme isteği bu sohbete gönderilir (yeni sohbet açılmaz). */}
+      {study &&
+        ('topic' in study ? (
+          <ChatQuizModal
+            topic={study.topic}
+            questions={study.questions}
+            onReview={(ask) => {
+              setStudy(null);
+              void send(ask);
+            }}
+            onClose={() => setStudy(null)}
+          />
+        ) : (
+          <StudyModal
+            noteId={study.noteId}
+            kind={study.kind}
+            count={study.count}
+            skipChooser
+            onReview={(ask) => {
+              setStudy(null);
+              void send(ask, study.noteId);
+            }}
+            onClose={() => setStudy(null)}
+          />
+        ))}
     </PageLayout>
   );
 }
@@ -505,7 +534,7 @@ function AssistantReply({
   streaming?: boolean;
   incomplete?: boolean;
   error?: string;
-  onStudy: (study: { noteId: string; kind: StudyKind; count?: number }) => void;
+  onStudy: (study: StudyRequest) => void;
 }) {
   // Akış bitince sadece cevapta atıf yapılan kaynaklar listelenir.
   const cited = new Set([...text.matchAll(/\[(\d{1,2})\]/g)].map((m) => Number(m[1])));
@@ -536,37 +565,51 @@ function AssistantReply({
         {text && <RichText text={text} />}
         {streaming && text && <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-gray-400 align-middle" aria-hidden="true" />}
 
-        {cards.length > 0 && (
+        {/* Çizilen şekiller tam genişlikte, çalışma / bilgi haritası kartları altında yan yana */}
+        {cards.map((card, i) => (card.type === 'figure' ? <FigureCard key={`f${i}`} figure={card.figure} /> : null))}
+        {cards.map((card, i) =>
+          card.type === 'summary' ? (
+            <div key={`s${i}`} className="mt-3">
+              <SummaryCard summaryId={card.summaryId} title={card.topic} fromNotes={card.fromNotes} />
+            </div>
+          ) : null
+        )}
+        {cards.some((card) => card.type !== 'figure' && card.type !== 'summary') && (
           <div className="mt-3 flex flex-wrap gap-2">
-            {cards.map((card, i) => (
-              <StudyCard key={i} card={card} onStudy={onStudy} />
-            ))}
+            {cards.map((card, i) => (card.type === 'figure' || card.type === 'summary' ? null : <StudyCard key={i} card={card} onStudy={onStudy} />))}
           </div>
         )}
 
         {shownSources.length > 0 && (
           <div className="mt-3">
             <p className="text-xs font-semibold uppercase tracking-wide text-gray-400">Sources</p>
-            <ol className="mt-1.5 space-y-1.5">
-              {shownSources.map((source) => (
-                <li key={source.chunkId}>
-                  <Link
-                    to={sourceLink(source)}
-                    className="flex items-start gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm hover:border-navy-300 hover:bg-navy-50"
-                  >
-                    <span className="mt-px shrink-0 rounded bg-navy-100 px-1.5 text-xs font-bold text-navy-700">{source.n}</span>
-                    <span className="min-w-0">
-                      <span className="block truncate font-medium text-gray-900">
-                        {source.note.courseCode ? `${source.note.courseCode} – ` : ''}
-                        {source.note.title}
-                        {source.page ? ` · page ${source.page}` : ''}
-                      </span>
-                      <span className="line-clamp-2 text-xs text-gray-500">{source.snippet.replace(/\s+/g, ' ').trim()}</span>
+            {/* Not başına tek satır: aynı nottan birkaç sayfa kalabalık yapmasın, sayfalar küçük bağlantılar olarak durur. */}
+            <ul className="mt-1.5 space-y-1.5">
+              {groupByNote(shownSources).map(({ note, pages, first }) => (
+                <li key={note._id} className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm">
+                  <Link to={sourceLink(first)} className="flex min-w-0 items-center gap-2 hover:text-navy-700">
+                    <FileText size={14} className="shrink-0 text-navy-600" />
+                    <span className="truncate font-medium text-gray-900">
+                      {note.courseCode ? `${note.courseCode} – ` : ''}
+                      {note.title}
                     </span>
                   </Link>
+                  {pages.length > 0 && (
+                    <div className="mt-1 flex flex-wrap gap-1 pl-[22px]">
+                      {pages.map((page) => (
+                        <Link
+                          key={page}
+                          to={`/notes/${note._id}?page=${page}`}
+                          className="rounded bg-navy-50 px-1.5 py-0.5 text-xs font-semibold text-navy-700 hover:bg-navy-100"
+                        >
+                          p. {page}
+                        </Link>
+                      ))}
+                    </div>
+                  )}
                 </li>
               ))}
-            </ol>
+            </ul>
           </div>
         )}
 
@@ -580,7 +623,23 @@ function AssistantReply({
 
 const STUDY_LABELS = { 'note-quiz': 'Quiz from the note', quiz: 'Practice quiz', flashcards: 'Flashcards' } as const;
 
-function StudyCard({ card, onStudy }: { card: AssistantCard; onStudy: (study: { noteId: string; kind: StudyKind; count?: number }) => void }) {
+function StudyCard({ card, onStudy }: { card: Exclude<AssistantCard, { type: 'figure' } | { type: 'summary' }>; onStudy: (study: StudyRequest) => void }) {
+  if (card.type === 'quiz') {
+    // Asistanın yazdığı konu quizi: nota bağlı değil, pencere sohbetteki soruları açar.
+    return (
+      <button
+        type="button"
+        onClick={() => onStudy({ topic: card.topic, questions: card.questions })}
+        className="inline-flex max-w-full items-center gap-2.5 rounded-xl border border-navy-200 bg-white px-3.5 py-2.5 text-left text-sm hover:bg-navy-50"
+      >
+        <ListChecks size={18} className="shrink-0 text-navy-600" />
+        <span className="min-w-0">
+          <span className="block font-semibold text-navy-800">Start: Quiz · {card.questions.length} questions</span>
+          <span className="block truncate text-xs text-gray-500">{card.topic}</span>
+        </span>
+      </button>
+    );
+  }
   if (card.type === 'knowledge') {
     return (
       <Link to="/knowledge" className="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3.5 py-2.5 text-sm font-semibold text-gray-800 hover:border-navy-300 hover:bg-navy-50">
@@ -618,6 +677,17 @@ function StudyCard({ card, onStudy }: { card: AssistantCard; onStudy: (study: { 
     </div>
   );
 }
+
+// Kaynakları nota göre toplar (ilk geçiş sırasıyla); sayfalar sıralı ve tekil.
+const groupByNote = (sources: AssistantSource[]) => {
+  const groups = new Map<string, { note: AssistantSource['note']; pages: number[]; first: AssistantSource }>();
+  for (const s of sources) {
+    const g = groups.get(s.note._id) ?? { note: s.note, pages: [], first: s };
+    if (s.page && !g.pages.includes(s.page)) g.pages.push(s.page);
+    groups.set(s.note._id, g);
+  }
+  return [...groups.values()].map((g) => ({ ...g, pages: g.pages.sort((x, y) => x - y) }));
+};
 
 const sourceLink = (source: AssistantSource) => `/notes/${source.note._id}${source.page ? `?page=${source.page}` : ''}`;
 

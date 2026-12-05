@@ -1,5 +1,6 @@
 // Backend'in döndürdüğü JSON şekilleri. Tarihler JSON'da ISO string olarak gelir.
 // Not: profil / oturum kullanıcısı `id` alanıyla (User.toPublicJSON), listelerdeki kullanıcı kartları `_id` ile gelir.
+import type { FigureSpec } from '@/lib/figure';
 
 export type ID = string;
 export type ISODate = string;
@@ -192,7 +193,13 @@ export interface AssistantSource extends Omit<ContentSource, 'note'> {
 export type AssistantCard =
   // noteAuthor: notu yükleyen ('You' = öğrencinin kendi notu).
   | { type: 'study'; noteId: ID; noteTitle: string; noteAuthor?: string; studyKind: 'quiz' | 'note-quiz' | 'flashcards'; count?: number }
-  | { type: 'knowledge' };
+  | { type: 'knowledge' }
+  // Asistanın çizdiği grafik / geometri şekli (bkz. lib/figure.ts).
+  | { type: 'figure'; figure: FigureSpec }
+  // Asistanın sohbette yazdığı konu quizi (ör. "bubble sort"); nota bağlı değil, cevaplar bilgi haritasına kaydedilmez.
+  | { type: 'quiz'; topic: string; questions: QuizQuestion[] }
+  // summary: asistanın yazdığı özet; PDF /ai/summaries/:id/pdf adresinden.
+  | { type: 'summary'; summaryId: string; topic: string; fromNotes: boolean };
 
 export interface AssistantMessage {
   _id: ID;

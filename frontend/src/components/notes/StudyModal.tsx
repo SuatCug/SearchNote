@@ -16,6 +16,8 @@ interface StudyModalProps {
   skipChooser?: boolean;
   // İstenen soru / kart sayısı: ilk sette yalnız bu kadarı gösterilir (set yine tam hazırlanır ve önbellekte kalır).
   count?: number;
+  // Asistan sohbetinden açıldıysa: "Review with the assistant" pencereyi kapatıp değerlendirmeyi aynı sohbete gönderir.
+  onReview?: (ask: string) => void;
   onClose: () => void;
 }
 
@@ -142,7 +144,7 @@ function StudySkeleton({ kind }: { kind: StudyKind }) {
 // Quiz istenince önce mod seçilir (notun soruları / yeni sorular). Quiz bitince "Start over" aynı soruları baştan
 // açar, "Choose another quiz type" bu seçime döner;
 // yeni sorulardan sonra aynı pencerede "konu pratiği"ne (More new questions) geçilebilir.
-export default function StudyModal({ noteId, kind: initialKind, skipChooser = false, count, onClose }: StudyModalProps) {
+export default function StudyModal({ noteId, kind: initialKind, skipChooser = false, count, onReview, onClose }: StudyModalProps) {
   const [kind, setKind] = useState<StudyKind | null>(initialKind === 'quiz' && !skipChooser ? null : initialKind);
   // "More questions from the note": notun sorularının ek turları (yine yalnız nottan). Mod seçimine dönünce sıfırlanır.
   const [noteMore, setNoteMore] = useState(false);
@@ -229,6 +231,7 @@ export default function StudyModal({ noteId, kind: initialKind, skipChooser = fa
             generating={!!set.generating && (!limit || set.items.length < limit)}
             expected={limit}
             start={set.start ?? 0}
+            onReview={onReview}
             // Bitiş ekranındaki "sıradaki adım" (üçüncü buton), aynı türden bir tur daha: notun sorularından sonra yine
             // nottan, öncekileri tekrarlamayan sorular; yeni sorulardan (ve devam turlarından) sonra aynı konulardan
             // notun dışına çıkan sorular.
@@ -251,7 +254,7 @@ export default function StudyModal({ noteId, kind: initialKind, skipChooser = fa
       ) : set?.kind === 'flashcards' ? (
         <>
           {set.mock && <DemoNotice />}
-          <Flashcards noteId={noteId} cards={limit ? set.items.slice(0, limit) : set.items} />
+          <Flashcards cards={limit ? set.items.slice(0, limit) : set.items} />
         </>
       ) : null}
     </Modal>
@@ -341,6 +344,21 @@ const deal = (questions: QuizQuestion[], keepOrder = false, offset = 0) => {
   return keepOrder ? deck : shuffle(deck);
 };
 
+// Asistana giden değerlendirme isteği: skor ve yanlış yapılan sorular (asistan hangi konuların eksik olduğunu görsün).
+// Mesaj sınırı 1000 karakter: en fazla 5 soru, her biri kısaltılarak.
+const reviewAsk = (score: number, questions: QuizQuestion[], missed: string[], noteId?: string) => {
+  const list = missed
+    .slice(0, 5)
+    .map((q) => `- ${q.length > 110 ? `${q.slice(0, 110)}…` : q}`)
+    .join('\n');
+  const what = noteId ? 'a quiz on this note' : 'the quiz you made';
+  return (
+    `I just finished ${what} and got ${score} of ${questions.length} right.` +
+    (list ? ` I got these wrong:\n${list}\n` : ' ') +
+    (noteId ? 'Which topics should I work on, and where in the note are they explained?' : 'Explain what I got wrong and what I should review.')
+  );
+};
+
 function Quiz({
   noteId,
   kind,
@@ -350,8 +368,10 @@ function Quiz({
   expected = EXPECTED_QUESTIONS,
   nextStep,
   onChangeMode,
+  onReview,
 }: {
-  noteId: string;
+  // Yoksa (asistanın sohbette yazdığı konu quizi) cevaplar bilgi haritasına kaydedilmez.
+  noteId?: string;
   kind: QuizKind;
   questions: QuizQuestion[];
   // Sorular hâlâ üretiliyor: yeni gelenler destenin sonuna eklenir, son soruya gelen öğrenci kısa süre bekler.
@@ -363,7 +383,9 @@ function Quiz({
   // Quiz bitince sıradaki adım (ana buton): notun sorularından sonra yeni sorular, yeni sorulardan sonra bir tur daha.
   nextStep?: { label: string; go: () => void };
   // Quiz bitince "Choose another quiz type": mod seçim ekranına dönüş ("Start over" ise aynı soruları baştan açar).
-  onChangeMode: () => void;
+  onChangeMode?: () => void;
+  // Verilirse "Review with the assistant" yeni sohbet açmaz, isteği açık sohbete gönderir.
+  onReview?: (ask: string) => void;
 }) {
   const [recordAnswer] = useRecordQuizAnswerMutation();
   const aiEnabled = Boolean(useGetAiStatusQuery().data?.data.enabled);
@@ -380,6 +402,8 @@ function Quiz({
   // Seçilen şıkkın asıl sırası.
   const [picked, setPicked] = useState<number | null>(null);
   const [score, setScore] = useState(0);
+  // Yanlış cevaplanan sorular (asistana değerlendirme için gönderilir).
+  const [missed, setMissed] = useState<string[]>([]);
   // Adım adım çözüm açık mı (her soruda kapalı başlar).
   const [showSolution, setShowSolution] = useState(false);
   const solutionRef = useRef<HTMLDivElement>(null);
@@ -431,6 +455,7 @@ function Quiz({
               setPicked(null);
               setShowSolution(false);
               setScore(0);
+              setMissed([]);
             }}
             className={nextStep ? 'btn-secondary' : 'btn-primary'}
           >
@@ -442,12 +467,18 @@ function Quiz({
             </Link>
           )}
           {/* Sonucu asistana yorumlatma: asistan bu notun bağlamında açılır ve isteği kendisi gönderir. */}
-          {aiEnabled && score < questions.length && (
+          {aiEnabled && score < questions.length && onReview && (
+            <button
+              type="button"
+              onClick={() => onReview(reviewAsk(score, questions, missed, noteId))}
+              className="btn-secondary"
+            >
+              <Bot size={15} /> Review with the assistant
+            </button>
+          )}
+          {aiEnabled && score < questions.length && !onReview && noteId && (
             <Link
-              to={`/assistant?${new URLSearchParams({
-                note: noteId,
-                ask: `I just finished a quiz on this note and got ${score} of ${questions.length} right. Which topics should I work on, and where in the note are they explained?`,
-              })}`}
+              to={`/assistant?${new URLSearchParams({ note: noteId, ask: reviewAsk(score, questions, missed, noteId) })}`}
               className="btn-secondary"
             >
               <Bot size={15} /> Review with the assistant
@@ -459,9 +490,11 @@ function Quiz({
             </button>
           )}
         </div>
-        <button type="button" onClick={onChangeMode} className="mt-4 text-xs font-semibold text-navy-600 hover:underline">
-          Choose another quiz type
-        </button>
+        {onChangeMode && (
+          <button type="button" onClick={onChangeMode} className="mt-4 text-xs font-semibold text-navy-600 hover:underline">
+            Choose another quiz type
+          </button>
+        )}
       </div>
     );
   }
@@ -473,8 +506,9 @@ function Quiz({
     if (answered) return;
     setPicked(i);
     if (i === q.answerIndex) setScore((s) => s + 1);
+    else setMissed((m) => [...m, q.question]);
     // Bilgi haritası için kaydedilir (asıl soru ve şık sırasıyla); kayıt başarısız olsa da quiz devam eder.
-    recordAnswer({ noteId, index: start + questionIndex, choice: i, ...(kind !== 'quiz' && { set: kind }) });
+    if (noteId) recordAnswer({ noteId, index: start + questionIndex, choice: i, ...(kind !== 'quiz' && { set: kind }) });
   };
 
   const next = () => {
@@ -572,7 +606,8 @@ function Quiz({
                     <ListOrdered size={13} /> {showSolution ? 'Hide solution' : 'Show step-by-step solution'}
                   </button>
                 )}
-                <PageLink noteId={noteId} page={q.page} />
+                {/* Sayfa bağlantısı sadece nottan alınan sorularda: AI'ın yazdığı sorular nottan kopyalanmış gibi görünmesin */}
+                {kind === 'note-quiz' && noteId && <PageLink noteId={noteId} page={q.page} />}
               </div>
             </div>
             <button type="button" onClick={next} className="btn-primary shrink-0">
@@ -587,7 +622,7 @@ function Quiz({
   );
 }
 
-function Flashcards({ noteId, cards }: { noteId: string; cards: Flashcard[] }) {
+function Flashcards({ cards }: { cards: Flashcard[] }) {
   const [index, setIndex] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const card = cards[index];
@@ -616,7 +651,7 @@ function Flashcards({ noteId, cards }: { noteId: string; cards: Flashcard[] }) {
         </span>
         {!flipped && <span className="mt-4 text-xs text-gray-400">Tap to see the answer</span>}
       </button>
-      <div className="mt-2 h-5 text-center">{flipped && <PageLink noteId={noteId} page={card.page} />}</div>
+      <div className="mt-2 h-5" />
       <div className="mt-2 flex items-center justify-between">
         <button type="button" onClick={() => go(-1)} className="btn-secondary" aria-label="Previous card">
           <ChevronLeft size={16} /> Previous
@@ -626,5 +661,14 @@ function Flashcards({ noteId, cards }: { noteId: string; cards: Flashcard[] }) {
         </button>
       </div>
     </div>
+  );
+}
+
+// Asistanın sohbette yazdığı konu quizi (create_topic_quiz kartı): nota bağlı değil, cevaplar kaydedilmez.
+export function ChatQuizModal({ topic, questions, onReview, onClose }: { topic: string; questions: QuizQuestion[]; onReview?: (ask: string) => void; onClose: () => void }) {
+  return (
+    <Modal title={`Quiz: ${topic}`} onClose={onClose} size="lg" tall>
+      <Quiz kind="quiz" questions={questions} generating={false} start={0} expected={questions.length} onReview={onReview} />
+    </Modal>
   );
 }

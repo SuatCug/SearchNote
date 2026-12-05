@@ -51,6 +51,11 @@ export const aiApi = baseApi.injectEndpoints({
       query: (body) => ({ url: '/ai/files', method: 'POST', body }),
       invalidatesTags: ['Knowledge'],
     }),
+    // Asistanın özetini kişisel çalışma dosyası (özel not) olarak kaydeder; ikinci kez aynı notu döner.
+    saveSummary: builder.mutation<ApiResponse<{ note: { _id: string; title: string } }>, string>({
+      query: (id) => ({ url: `/ai/summaries/${id}/save`, method: 'POST' }),
+      invalidatesTags: ['Knowledge'],
+    }),
     // Quiz cevabı kaydedilince ('Knowledge') skorlar da tazelenir.
     // q verilirse görülebilen tüm notlar arasında ders / başlık araması.
     getPracticeList: builder.query<ApiResponse<{ notes: PracticeNote[] }>, { q?: string } | void>({
@@ -79,5 +84,5 @@ export const {
   useDeleteAssistantChatMutation,
 } = aiApi;
 
-export const { useGetAiStatusQuery, useAskNotesQuery, useGetStudySetQuery, usePollStudySetQuery, useRecordQuizAnswerMutation, useGetKnowledgeMapQuery, useGetPracticeListQuery, useUploadStudyFileMutation } =
+export const { useGetAiStatusQuery, useAskNotesQuery, useGetStudySetQuery, usePollStudySetQuery, useRecordQuizAnswerMutation, useGetKnowledgeMapQuery, useGetPracticeListQuery, useUploadStudyFileMutation, useSaveSummaryMutation } =
   aiApi;
