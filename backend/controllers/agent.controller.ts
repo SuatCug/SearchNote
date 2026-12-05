@@ -39,6 +39,7 @@ type StoredMessage = {
     noteTitle?: string | null;
     studyKind?: string | null;
     count?: number | null;
+    figure?: { kind?: string; title?: string; functions?: { expr: string }[] } | null;
   }[] | null;
 };
 const toHistory = (messages: StoredMessage[]): HistoryMessage[] => {
@@ -55,7 +56,15 @@ const toHistory = (messages: StoredMessage[]): HistoryMessage[] => {
       const cards = (m.cards ?? [])
         .filter((c) => c.noteId)
         .map((c) => `${c.type === 'study' ? `${c.studyKind}${c.count ? ` (${c.count})` : ''}` : c.type} card for "${c.noteTitle ?? ''}" (note_id ${c.noteId})`);
-      const refs = [sources.length && `Sources: ${sources.join('; ')}`, cards.length && `Shown: ${cards.join('; ')}`].filter(Boolean);
+      // Çizilen şekiller: takip sorularında ("grafiği x=3'e kadar uzat") model neyi çizdiğini bilsin.
+      const figures = (m.cards ?? [])
+        .filter((c) => c.type === 'figure' && c.figure)
+        .map((c) => `${c.figure!.kind ?? 'figure'}${c.figure!.title ? ` "${c.figure!.title}"` : ''}${c.figure!.functions?.length ? ` of ${c.figure!.functions.map((f) => f.expr).join(', ')}` : ''}`);
+      const refs = [
+        sources.length && `Sources: ${sources.join('; ')}`,
+        cards.length && `Shown: ${cards.join('; ')}`,
+        figures.length && `Drew: ${figures.join('; ')}`,
+      ].filter(Boolean);
       return { role: 'assistant', text: refs.length ? `${m.text}\n\n(${refs.join('. ')})` : m.text };
     });
   // Bağlam bir asistan mesajıyla başlamasın (ilk mesaj user olmalı).

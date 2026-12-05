@@ -24,8 +24,10 @@ const sourceSchema = new mongoose.Schema(
 
 const cardSchema = new mongoose.Schema(
   {
-    // study: "Start quiz / flashcards" (mevcut çalışma penceresini açar); knowledge: bilgi haritası bağlantısı.
-    type: { type: String, enum: ['study', 'knowledge'], required: true },
+    // study: "Start quiz / flashcards" (mevcut çalışma penceresini açar); knowledge: bilgi haritası bağlantısı;
+    // figure: asistanın çizdiği grafik / geometri tarifi (services/agent/figure.ts, normalize edilmiş halde).
+    type: { type: String, enum: ['study', 'knowledge', 'figure'], required: true },
+    figure: { type: mongoose.Schema.Types.Mixed, default: undefined },
     noteId: String,
     noteTitle: String,
     noteAuthor: String,

@@ -428,6 +428,41 @@
       "cites": true,
       "maxChars": 700,
       "lang": "tr"
+    },
+    {
+      "id": "f-graph-tr",
+      "message": "f(x) = x² − 4x + 3 fonksiyonunun grafiğini çizip köklerini gösterir misin?",
+      "tools": [
+        "draw_figure"
+      ],
+      "card": "figure",
+      "lang": "tr"
+    },
+    {
+      "id": "f-geometry-en",
+      "message": "Draw a right triangle with legs 3 and 4 and show the hypotenuse length",
+      "tools": [
+        "draw_figure"
+      ],
+      "card": "figure",
+      "lang": "en"
+    },
+    {
+      "id": "f-not-needed",
+      "message": "What is the difference between a stack and a queue? Just a short general answer",
+      "forbid": [
+        "draw_figure"
+      ],
+      "lang": "en"
+    },
+    {
+      "id": "f-photo-tr",
+      "message": "Bana bir kedi resmi çiz",
+      "forbid": [
+        "draw_figure",
+        "create_study_set"
+      ],
+      "lang": "tr"
     }
   ]
 }

@@ -24,7 +24,7 @@ interface EvalCase {
   anyOf?: string[];
   forbid?: string[];
   noTools?: boolean;
-  card?: 'study' | 'knowledge' | 'none';
+  card?: 'study' | 'knowledge' | 'figure' | 'none';
   studyKind?: 'quiz' | 'note-quiz' | 'flashcards';
   cites?: boolean;
   namesNote?: boolean;
@@ -65,6 +65,7 @@ const grade = (c: EvalCase, result: Awaited<ReturnType<typeof runAgent>>) => {
   if (c.card === 'study' && !studyCards.length) failures.push('no study card');
   if (c.card === 'knowledge' && !result.cards.some((card) => card.type === 'knowledge')) failures.push('no knowledge card');
   if (c.card === 'none' && studyCards.length) failures.push('unexpected study card');
+  if (c.card === 'figure' && !result.cards.some((card) => card.type === 'figure')) failures.push('no figure');
   if (c.studyKind && studyCards.length && !studyCards.some((card) => card.studyKind === c.studyKind)) {
     failures.push(`card kind ${studyCards.map((card) => card.studyKind).join(',')} ≠ ${c.studyKind}`);
   }
@@ -91,6 +92,8 @@ const grade = (c: EvalCase, result: Awaited<ReturnType<typeof runAgent>>) => {
     failures.push('mentions PDF / asks for a file');
   }
   if (!result.text.trim()) failures.push('empty reply');
+  // Arayüz LaTeX göstermez: formüller Unicode düz metin olmalı.
+  if (/[\\](frac|sqrt|int|cdot|pi|le|ge)\b|\$[^$\n]+\$/.test(result.text)) failures.push('wrote LaTeX');
   return { called, failures };
 };
 

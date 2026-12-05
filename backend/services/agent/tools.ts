@@ -6,6 +6,7 @@ import { assertNoteVisible } from '../note.service.ts';
 import { searchNotesContent, type ContentHit } from '../noteIndex.service.ts';
 import { buildKnowledgeMap } from '../knowledge.service.ts';
 import { buildPracticeList, searchPracticeNotes } from '../practice.service.ts';
+import { FigureError, normalizeFigure, type FigureSpec } from './figure.ts';
 
 // AI asistanının araçları. Hepsi sadece okur ya da hazırlık yapar: veri silmez, paylaşmaz, düzenlemez.
 // Güvenlik: araçlar her zaman oturumdaki kullanıcı (ctx.userId) adına çalışır. Model bir not kimliği
@@ -26,7 +27,9 @@ export type AgentCard =
   // noteAuthor: notu yükleyenin adı; öğrencinin kendi notuysa 'You'.
   // count: öğrencinin istediği soru / kart sayısı (yoksa varsayılan 10 / 15).
   | { type: 'study'; noteId: string; noteTitle: string; noteAuthor?: string; studyKind: StudyCardKind; count?: number }
-  | { type: 'knowledge' };
+  | { type: 'knowledge' }
+  // figure: asistanın çizdiği grafik / geometri şekli (bkz. figure.ts).
+  | { type: 'figure'; figure: FigureSpec };
 
 // Bir mesajın işlenmesi boyunca araçların paylaştığı durum. Kaynak numaraları mesaj içinde tekildir:
 // model cevapta [1], [2] diye atıf yapar, arayüz aynı numaralarla kaynak listesini gösterir.
@@ -105,6 +108,46 @@ export const TOOLS: Anthropic.Tool[] = [
     },
   },
   {
+    name: 'draw_figure',
+    description:
+      'Draw a math figure under your answer: a function graph (kind "graph") or a geometry drawing (kind "geometry"). The app draws it exactly from the numbers you give, so a graph always passes through the right points. ' +
+      'Use it when a picture genuinely helps: graphing or comparing functions, roots / intersections / tangents, transformations, inequalities, a triangle, circle or angle problem, vectors, the unit circle. Do not use it for questions a picture does not help with, and draw at most 2 figures per answer. ' +
+      'Functions use x as the variable: + - * / ^, parentheses, pi, e, sin cos tan asin acos atan sqrt abs ln log (base 10) exp, e.g. "x^2 - 4", "2*sin(x)", "1/(x-1)". Write * between names ("x*sin(x)", not "xsin(x)"). ' +
+      'Coordinates are math coordinates (y up). Any number may also be written as a constant expression string such as "2*pi" or "sqrt(3)/2". Work out the coordinates carefully (e.g. compute roots and intersections first) and mark the important ones as labeled points. ' +
+      'x_range / y_range are optional: the app picks a range that fits; set them when a specific window matters (e.g. ["-2*pi", "2*pi"] for trig). Keep labels short ("A", "f(x)", "c = 5", "60°"). ' +
+      'The figure appears under your answer; refer to it in words ("the graph below") and do not describe it as an image you generated.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        kind: { type: 'string', enum: ['graph', 'geometry'], description: 'graph: axes and grid, for functions. geometry: equal scale, no axes by default, for shapes.' },
+        title: { type: 'string', description: 'Optional short title shown above the figure.' },
+        functions: {
+          type: 'array',
+          description: 'Up to 4 functions y = f(x) to graph.',
+          items: {
+            type: 'object',
+            properties: { expr: { type: 'string', description: 'f(x), e.g. "x^2 - 4".' }, label: { type: 'string', description: 'Legend label, e.g. "f(x) = x² − 4".' } },
+            required: ['expr'],
+            additionalProperties: false,
+          },
+        },
+        shapes: {
+          type: 'array',
+          description:
+            'Up to 40 shapes. Each has a type and fields: point {at, label}; segment {from, to, label, dashed}; line {through: [p, q], label, dashed} (infinite line, e.g. a tangent or asymptote); ' +
+            'vector {from, to, label}; polygon {points (3-12), label}; circle {center, radius, label}; angle {at (vertex), from, to, label, right (true draws a right-angle mark)}; text {at, text}. Points are [x, y].',
+          items: { type: 'object' },
+        },
+        x_range: { type: 'array', items: {}, description: 'Optional [min, max] of x.' },
+        y_range: { type: 'array', items: {}, description: 'Optional [min, max] of y.' },
+        axes: { type: 'boolean', description: 'Override: show axes (default on for graph, off for geometry).' },
+        grid: { type: 'boolean', description: 'Override: show the grid (default on for graph, off for geometry).' },
+      },
+      required: ['kind'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'get_learning_analysis',
     description:
       'Read the student\'s knowledge map, built from the quiz questions they answered: each topic with correct / total answers and a status (strong, learning, weak, untested), ' +
@@ -127,6 +170,7 @@ export const STEP_LABELS: Record<string, string> = {
   create_study_set: 'Preparing a study set',
   get_learning_analysis: 'Checking your knowledge map',
   get_practice_list: 'Looking at your study list',
+  draw_figure: 'Drawing a figure',
 };
 
 // ---------- Girdi doğrulama ----------
@@ -305,6 +349,29 @@ const getLearningAnalysis = async (_input: Record<string, unknown>, ctx: ToolCon
   };
 };
 
+const MAX_FIGURES = 3;
+
+const drawFigure = async (input: Record<string, unknown>, ctx: ToolContext) => {
+  if (ctx.cards.filter((c) => c.type === 'figure').length >= MAX_FIGURES) {
+    return { ok: false, reason: `At most ${MAX_FIGURES} figures per answer.` };
+  }
+  let figure: FigureSpec;
+  try {
+    figure = normalizeFigure(input);
+  } catch (error) {
+    if (error instanceof FigureError) throw new ToolInputError(`${error.message} Fix it and call draw_figure again.`);
+    throw error;
+  }
+  const card: AgentCard = { type: 'figure', figure };
+  ctx.cards.push(card);
+  ctx.emit({ type: 'card', card });
+  return {
+    ok: true,
+    shown: 'The figure is drawn under your answer.',
+    window: { x: figure.x.map((v) => Math.round(v * 100) / 100), y: figure.y.map((v) => Math.round(v * 100) / 100) },
+  };
+};
+
 const MAX_PRACTICE_NOTES = 30;
 
 const getPracticeList = async (_input: Record<string, unknown>, ctx: ToolContext) => {
@@ -329,6 +396,7 @@ const HANDLERS: Record<string, (input: Record<string, unknown>, ctx: ToolContext
   create_study_set: createStudySet,
   get_learning_analysis: getLearningAnalysis,
   get_practice_list: getPracticeList,
+  draw_figure: drawFigure,
 };
 
 // Aracı çalıştırır ve modele gidecek tool_result içeriğini döner. Hatalar modele is_error olarak bildirilir
