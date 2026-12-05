@@ -10,6 +10,7 @@ import {
   ContactMessage,
   Report,
   AssistantChat,
+  Summary,
   QuizAttempt,
   AiUsage,
 } from '../models/index.ts';
@@ -81,6 +82,7 @@ const deleteAccount = async (userId: string) => {
     // Yapay zekâ verileri: asistan sohbetleri, quiz cevapları (bilgi haritası) ve günlük kullanım sayaçları.
     // (Kendi notlarındaki başkalarının cevapları removeNoteAiData ile gider.)
     AssistantChat.deleteMany({ user: id }),
+    Summary.deleteMany({ user: id }),
     QuizAttempt.deleteMany({ user: id }),
     AiUsage.deleteMany({ user: id }),
   ]);

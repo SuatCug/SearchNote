@@ -7,6 +7,8 @@ import { searchNotesContent, type ContentHit } from '../noteIndex.service.ts';
 import { buildKnowledgeMap } from '../knowledge.service.ts';
 import { buildPracticeList, searchPracticeNotes } from '../practice.service.ts';
 import { FigureError, normalizeFigure, type FigureSpec } from './figure.ts';
+import { SummaryInputError, normalizeSummary, type SummarySource } from './summary.ts';
+import { Summary } from '../../models/index.ts';
 
 // AI asistanının araçları. Hepsi sadece okur ya da hazırlık yapar: veri silmez, paylaşmaz, düzenlemez.
 // Güvenlik: araçlar her zaman oturumdaki kullanıcı (ctx.userId) adına çalışır. Model bir not kimliği
@@ -31,7 +33,9 @@ export type AgentCard =
   // figure: asistanın çizdiği grafik / geometri şekli (bkz. figure.ts).
   | { type: 'figure'; figure: FigureSpec }
   // quiz: asistanın kendi yazdığı konu quizi (nota bağlı değil; cevaplar bilgi haritasına kaydedilmez).
-  | { type: 'quiz'; topic: string; questions: ChatQuizQuestion[] };
+  | { type: 'quiz'; topic: string; questions: ChatQuizQuestion[] }
+  // summary: asistanın yazdığı konu özeti (Summary kaydı; PDF olarak indirilir, çalışma dosyalarına kaydedilebilir).
+  | { type: 'summary'; summaryId: string; topic: string; fromNotes: boolean };
 
 export interface ChatQuizQuestion {
   question: string;
@@ -164,6 +168,37 @@ export const TOOLS: Anthropic.Tool[] = [
     },
   },
   {
+    name: 'create_summary',
+    description:
+      'Write a study summary of a topic that the student can open and download as a PDF ("bubble sort hakkında özet PDF hazırla", "make me a summary sheet of derivatives"). Use it only when the student asks for a summary, a summary sheet / PDF or notes to keep, not for ordinary explanations. It shows a card under your answer with "Open PDF" and "Save to my study files". ' +
+      'If the student asks for a summary of their notes, or a note clearly covers the topic, call search_notes first and write the summary from those passages with [n] citations in the text, and set from_notes true. Otherwise write it from your own knowledge with from_notes false and no citations. ' +
+      'Keep it to 1-3 pages: 3-7 sections, each with a short heading and a short paragraph ("text", paragraphs separated by a blank line) and/or 2-8 bullets; key definitions, steps, formulas, an example, and common mistakes where useful. A section may have a figure in the same format as draw_figure (at most 2), e.g. a graph or a few bars for a sorting example. ' +
+      'Write math as plain text with Unicode (x², √2, π, O(n²)), never LaTeX or markdown. Use the student\'s language. Do not repeat the summary in your reply; say in one or two sentences what it covers.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'Title of the summary, e.g. "Bubble Sort".' },
+        from_notes: { type: 'boolean', description: 'true if written from search_notes passages (with [n] citations), false if from general knowledge.' },
+        sections: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              heading: { type: 'string' },
+              text: { type: 'string', description: 'Paragraph text; separate paragraphs with a blank line.' },
+              bullets: { type: 'array', items: { type: 'string' } },
+              figure: { type: 'object', description: 'Optional figure, same fields as draw_figure (kind, title, functions, shapes, x_range, y_range).' },
+            },
+            required: ['heading'],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ['title', 'from_notes', 'sections'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'draw_figure',
     description:
       'Draw a figure under your answer: a function graph (kind "graph") or a geometry drawing (kind "geometry"). The app draws it exactly from the numbers you give, so a graph always passes through the right points. ' +
@@ -229,6 +264,7 @@ export const STEP_LABELS: Record<string, string> = {
   get_practice_list: 'Looking at your study list',
   draw_figure: 'Drawing a figure',
   create_topic_quiz: 'Writing quiz questions',
+  create_summary: 'Writing a summary',
 };
 
 // ---------- Girdi doğrulama ----------
@@ -492,6 +528,39 @@ const drawFigure = async (input: Record<string, unknown>, ctx: ToolContext) => {
   };
 };
 
+// Konu özeti: girdi doğrulanır, Summary olarak kaydedilir, karta kimliği konur. Notlardan yazıldıysa
+// metindeki [n] atıfları bu mesajın kaynaklarına (search_notes) eşlenir ve nota göre toplanır.
+const createSummary = async (input: Record<string, unknown>, ctx: ToolContext) => {
+  if (ctx.cards.some((c) => c.type === 'summary')) return { ok: false, reason: 'A summary is already shown under this answer.' };
+  let normalized: ReturnType<typeof normalizeSummary>;
+  try {
+    normalized = normalizeSummary(input);
+  } catch (error) {
+    if (error instanceof SummaryInputError) throw new ToolInputError(`${error.message} Fix it and call create_summary again.`);
+    throw error;
+  }
+  const { title, sections, cited } = normalized;
+  const used = ctx.sources.filter((s) => cited.has(s.n));
+  const fromNotes = input.from_notes === true && used.length > 0;
+  const sources: SummarySource[] = [];
+  for (const s of fromNotes ? used : []) {
+    let group = sources.find((g) => g.noteId === s.note._id);
+    if (!group) sources.push((group = { noteId: s.note._id, title: s.note.title, pages: [] }));
+    if (s.page && !group.pages.includes(s.page)) group.pages.push(s.page);
+  }
+  for (const g of sources) g.pages.sort((a, b) => a - b);
+
+  const summary = await Summary.create({ user: ctx.userId, title, sections, fromNotes, ...(sources.length && { sources }) });
+  const card: AgentCard = { type: 'summary', summaryId: String(summary._id), topic: title, fromNotes };
+  ctx.cards.push(card);
+  ctx.emit({ type: 'card', card });
+  return {
+    ok: true,
+    shown: `A card for the summary "${title}" (${sections.length} sections${fromNotes ? ', from the notes' : ', from general knowledge'}) with "Open PDF" and "Save to my study files" is shown under your answer. Don't repeat the summary in your reply.`,
+    ...(input.from_notes === true && !fromNotes && { note: 'No [n] citation matched a passage from search_notes, so it is marked as written from general knowledge.' }),
+  };
+};
+
 const MAX_PRACTICE_NOTES = 30;
 
 const getPracticeList = async (_input: Record<string, unknown>, ctx: ToolContext) => {
@@ -519,6 +588,7 @@ const HANDLERS: Record<string, (input: Record<string, unknown>, ctx: ToolContext
   get_practice_list: getPracticeList,
   draw_figure: drawFigure,
   create_topic_quiz: createTopicQuiz,
+  create_summary: createSummary,
 };
 
 // Aracı çalıştırır ve modele gidecek tool_result içeriğini döner. Hatalar modele is_error olarak bildirilir

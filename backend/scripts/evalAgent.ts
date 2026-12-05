@@ -24,7 +24,7 @@ interface EvalCase {
   anyOf?: string[];
   forbid?: string[];
   noTools?: boolean;
-  card?: 'study' | 'knowledge' | 'figure' | 'quiz' | 'none';
+  card?: 'study' | 'knowledge' | 'figure' | 'quiz' | 'summary' | 'none';
   studyKind?: 'quiz' | 'note-quiz' | 'flashcards';
   cites?: boolean;
   namesNote?: boolean;
@@ -66,7 +66,8 @@ const grade = (c: EvalCase, result: Awaited<ReturnType<typeof runAgent>>) => {
   if (c.card === 'knowledge' && !result.cards.some((card) => card.type === 'knowledge')) failures.push('no knowledge card');
   if (c.card === 'none' && studyCards.length) failures.push('unexpected study card');
   if (c.card === 'figure' && !result.cards.some((card) => card.type === 'figure')) failures.push('no figure');
-  if (c.card === 'quiz' && !result.cards.some((card) => card.type === 'quiz')) failures.push('no topic quiz');
+  if (c.card === 'summary' && !result.cards.some((card) => card.type === 'summary')) failures.push('no summary');
+  if (c.card === 'quiz' &&!result.cards.some((card) => card.type === 'quiz')) failures.push('no topic quiz');
   if (c.studyKind && studyCards.length && !studyCards.some((card) => card.studyKind === c.studyKind)) {
     failures.push(`card kind ${studyCards.map((card) => card.studyKind).join(',')} ≠ ${c.studyKind}`);
   }
@@ -89,7 +90,9 @@ const grade = (c: EvalCase, result: Awaited<ReturnType<typeof runAgent>>) => {
   // Ortak kurallar: quiz sorusu sohbete yazılmaz, öğrenciden dosya istenmez, boş cevap olmaz.
   const questionLines = result.text.split('\n').filter((l) => /\?\s*$/.test(l.trim())).length;
   if (questionLines >= 3) failures.push(`wrote ${questionLines} questions in chat`);
-  if (/\b(pdf|attach|upload (it|the file|a file)|send (me )?(the|a) file|dosya(yı)? (gönder|yükle|at))\b/i.test(result.text)) {
+  // Özet kartı PDF olarak indirilir: o cevapta PDF demek doğaldır.
+  const madeSummary = result.cards.some((card) => card.type === 'summary');
+  if (!madeSummary && /\b(pdf|attach|upload (it|the file|a file)|send (me )?(the|a) file|dosya(yı)? (gönder|yükle|at))\b/i.test(result.text)) {
     failures.push('mentions PDF / asks for a file');
   }
   if (!result.text.trim()) failures.push('empty reply');

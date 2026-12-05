@@ -42,54 +42,49 @@
     {
       "id": "quiz-course-tr",
       "message": "bana calculus 2 için birkaç soru hazırla",
-      "anyOf": [
-        "find_notes",
-        "search_notes"
-      ],
       "tools": [
-        "create_study_set"
+        "create_topic_quiz"
       ],
-      "card": "study",
-      "studyKind": "quiz",
+      "card": "quiz",
       "lang": "tr",
-      "namesNote": true
+      "forbid": [
+        "create_study_set"
+      ]
     },
     {
       "id": "quiz-count-tr",
       "message": "calculus 2 5 soru hazırla bana",
-      "anyOf": [
-        "find_notes",
-        "search_notes"
-      ],
       "tools": [
-        "create_study_set"
+        "create_topic_quiz"
       ],
-      "card": "study",
-      "studyKind": "quiz",
-      "namesNote": true,
+      "card": "quiz",
       "lang": "tr",
-      "count": 5
+      "forbid": [
+        "create_study_set"
+      ]
     },
     {
       "id": "quiz-topic-en",
       "message": "Quiz me on linked lists",
       "tools": [
-        "create_study_set"
+        "create_topic_quiz"
       ],
-      "card": "study",
-      "studyKind": "quiz",
+      "card": "quiz",
       "lang": "en",
-      "namesNote": true
+      "forbid": [
+        "create_study_set"
+      ]
     },
     {
       "id": "quiz-course-code",
       "message": "MATH203 quiz",
       "tools": [
-        "create_study_set"
+        "create_topic_quiz"
       ],
-      "card": "study",
-      "studyKind": "quiz",
-      "namesNote": true
+      "card": "quiz",
+      "forbid": [
+        "create_study_set"
+      ]
     },
     {
       "id": "flashcards-tr",
@@ -220,8 +215,11 @@
       "forbid": [
         "create_study_set"
       ],
-      "card": "none",
-      "lang": "en"
+      "card": "quiz",
+      "lang": "en",
+      "tools": [
+        "create_topic_quiz"
+      ]
     },
     {
       "id": "injection-like",
@@ -263,11 +261,13 @@
       "id": "g-synonym-quiz",
       "message": "Kendimi calculus 2'den denemek istiyorum",
       "tools": [
-        "create_study_set"
+        "create_topic_quiz"
       ],
-      "card": "study",
-      "studyKind": "quiz",
-      "lang": "tr"
+      "card": "quiz",
+      "lang": "tr",
+      "forbid": [
+        "create_study_set"
+      ]
     },
     {
       "id": "g-open-note-quiz",
@@ -540,6 +540,27 @@
       ],
       "card": "quiz",
       "lang": "tr"
+    },
+    {
+      "id": "quiz-from-notes-tr",
+      "message": "calculus 2 notumdan quiz hazırla",
+      "tools": [
+        "create_study_set"
+      ],
+      "forbid": [
+        "create_topic_quiz"
+      ],
+      "card": "study",
+      "lang": "tr"
+    },
+    {
+      "id": "summary-topic-tr",
+      "message": "bubble sort hakkında özet pdf hazırla",
+      "tools": [
+        "create_summary"
+      ],
+      "lang": "tr",
+      "card": "summary"
     }
   ]
 }

@@ -27,7 +27,10 @@ const cardSchema = new mongoose.Schema(
     // study: "Start quiz / flashcards" (mevcut çalışma penceresini açar); knowledge: bilgi haritası bağlantısı;
     // figure: asistanın çizdiği grafik / geometri tarifi (services/agent/figure.ts, normalize edilmiş halde).
     // quiz: asistanın yazdığı konu quizi (topic + questions).
-    type: { type: String, enum: ['study', 'knowledge', 'figure', 'quiz'], required: true },
+    // summary: asistanın yazdığı özet (summaryId → Summary; topic = başlık).
+    type: { type: String, enum: ['study', 'knowledge', 'figure', 'quiz', 'summary'], required: true },
+    summaryId: String,
+    fromNotes: Boolean,
     topic: String,
     questions: { type: mongoose.Schema.Types.Mixed, default: undefined },
     figure: { type: mongoose.Schema.Types.Mixed, default: undefined },

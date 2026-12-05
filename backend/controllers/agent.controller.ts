@@ -69,6 +69,7 @@ const toHistory = (messages: StoredMessage[]): HistoryMessage[] => {
         ...(m.cards ?? [])
           .filter((c) => c.type === 'quiz')
           .map((c) => `Wrote a ${c.questions?.length ?? 0}-question quiz on "${c.topic ?? ''}"`),
+        ...(m.cards ?? []).filter((c) => c.type === 'summary').map((c) => `Wrote a summary PDF "${c.topic ?? ''}"`),
       ].filter(Boolean);
       return { role: 'assistant', text: refs.length ? `${m.text}\n\n(${refs.join('. ')})` : m.text };
     });
