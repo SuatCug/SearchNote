@@ -40,6 +40,8 @@ type StoredMessage = {
     studyKind?: string | null;
     count?: number | null;
     figure?: { kind?: string; title?: string; functions?: { expr: string }[] } | null;
+    topic?: string | null;
+    questions?: { question: string }[] | null;
   }[] | null;
 };
 const toHistory = (messages: StoredMessage[]): HistoryMessage[] => {
@@ -64,6 +66,9 @@ const toHistory = (messages: StoredMessage[]): HistoryMessage[] => {
         sources.length && `Sources: ${sources.join('; ')}`,
         cards.length && `Shown: ${cards.join('; ')}`,
         figures.length && `Drew: ${figures.join('; ')}`,
+        ...(m.cards ?? [])
+          .filter((c) => c.type === 'quiz')
+          .map((c) => `Wrote a ${c.questions?.length ?? 0}-question quiz on "${c.topic ?? ''}"`),
       ].filter(Boolean);
       return { role: 'assistant', text: refs.length ? `${m.text}\n\n(${refs.join('. ')})` : m.text };
     });

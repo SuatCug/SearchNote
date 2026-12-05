@@ -29,7 +29,18 @@ export type AgentCard =
   | { type: 'study'; noteId: string; noteTitle: string; noteAuthor?: string; studyKind: StudyCardKind; count?: number }
   | { type: 'knowledge' }
   // figure: asistanın çizdiği grafik / geometri şekli (bkz. figure.ts).
-  | { type: 'figure'; figure: FigureSpec };
+  | { type: 'figure'; figure: FigureSpec }
+  // quiz: asistanın kendi yazdığı konu quizi (nota bağlı değil; cevaplar bilgi haritasına kaydedilmez).
+  | { type: 'quiz'; topic: string; questions: ChatQuizQuestion[] };
+
+export interface ChatQuizQuestion {
+  question: string;
+  options: string[];
+  answerIndex: number;
+  explanation: string;
+  solution?: string;
+  page: null;
+}
 
 // Bir mesajın işlenmesi boyunca araçların paylaştığı durum. Kaynak numaraları mesaj içinde tekildir:
 // model cevapta [1], [2] diye atıf yapar, arayüz aynı numaralarla kaynak listesini gösterir.
@@ -109,7 +120,7 @@ export const TOOLS: Anthropic.Tool[] = [
       'Offer the student a quiz or flashcards for one note. This shows a "Start" button in the chat; the questions are prepared when the student presses it, in the app\'s study window, and their answers update the knowledge map. ' +
       'kind: "quiz" = a 10-question quiz of new questions the app writes on the note\'s topics (it opens straight away, no further choice). Use "quiz" whenever the student asks for questions or a quiz without saying which kind, and do not ask them to choose. ' +
       '"note-quiz" = only when the student explicitly wants the note\'s own questions (e.g. past exam questions in the note); the app finds and extracts them itself, so call this instead of searching for or quoting them. "flashcards" = 15 flashcards. If the student asks for a number of questions or cards, pass it as count (quizzes up to 10, flashcards up to 15). ' +
-      'A set always covers the whole note at its usual level: it cannot be aimed at one topic or made easier or harder, and the same note opens the same set again (after finishing a quiz the student can press "More new questions" for different ones). If the student asks for a topic, difficulty or new questions, say this briefly and honestly instead of promising it. ' +
+      'A set always covers the whole note at its usual level: it cannot be aimed at one topic or made easier or harder, and the same note opens the same set again (after finishing a quiz the student can press "More new questions" for different ones). For a quiz on one specific topic (e.g. "bubble sort", "integration by parts") or at a chosen difficulty, use create_topic_quiz instead. ' +
       'Call it once per note the student wants to study. Do not write the questions yourself.',
     input_schema: {
       type: 'object',
@@ -119,6 +130,36 @@ export const TOOLS: Anthropic.Tool[] = [
         count: { type: 'integer', description: 'How many questions or cards the student asked for. Omit for the default (10 questions, 15 cards).' },
       },
       required: ['note_id', 'kind'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'create_topic_quiz',
+    description:
+      'Write a multiple-choice quiz on one specific topic yourself (e.g. "bubble sort", "limits", "integration by parts") when the student asks for questions on a topic rather than on a whole note or course. It shows a "Start" button in the chat that opens the questions in the app\'s quiz window, with the explanation after each answer. ' +
+      'Write 5 questions unless the student asks for another number (3-10). Each question has exactly one correct option and 4 options; vary the questions (concepts, tracing a short example, complexity, common mistakes) and match the level the student asks for. Make sure every answer is correct. ' +
+      'Write math as plain text with Unicode (x², √2, π), never LaTeX. Use the student\'s language. Do not repeat the questions in your reply; just introduce the quiz in one sentence.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        topic: { type: 'string', description: 'Short topic title shown on the button, e.g. "Bubble sort".' },
+        questions: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              question: { type: 'string' },
+              options: { type: 'array', items: { type: 'string' }, description: '4 options.' },
+              answer_index: { type: 'integer', description: 'Index (0-based) of the correct option.' },
+              explanation: { type: 'string', description: 'Why the answer is right, 1-3 sentences.' },
+              solution: { type: 'string', description: 'Optional step-by-step solution, one step per line, for questions that need working out.' },
+            },
+            required: ['question', 'options', 'answer_index', 'explanation'],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ['topic', 'questions'],
       additionalProperties: false,
     },
   },
@@ -187,6 +228,7 @@ export const STEP_LABELS: Record<string, string> = {
   get_learning_analysis: 'Checking your knowledge map',
   get_practice_list: 'Looking at your study list',
   draw_figure: 'Drawing a figure',
+  create_topic_quiz: 'Writing quiz questions',
 };
 
 // ---------- Girdi doğrulama ----------
@@ -383,6 +425,50 @@ const getLearningAnalysis = async (_input: Record<string, unknown>, ctx: ToolCon
   };
 };
 
+const quizText = (v: unknown, what: string, max: number, optional = false) => {
+  if (optional && (v === undefined || v === null || v === '')) return undefined;
+  if (typeof v !== 'string' || !v.trim()) throw new ToolInputError(`${what} is required.`);
+  const t = v.trim();
+  if (t.length > max) throw new ToolInputError(`${what} must be at most ${max} characters.`);
+  return t;
+};
+
+const createTopicQuiz = async (input: Record<string, unknown>, ctx: ToolContext) => {
+  if (ctx.cards.some((c) => c.type === 'quiz')) return { ok: false, reason: 'A quiz is already shown under this answer.' };
+  const topic = quizText(input.topic, 'topic', 80)!;
+  const raw = input.questions;
+  if (!Array.isArray(raw) || raw.length < 3 || raw.length > 10) throw new ToolInputError('"questions" must have 3-10 questions.');
+  const questions: ChatQuizQuestion[] = raw.map((q, i) => {
+    const w = `questions[${i}]`;
+    if (!q || typeof q !== 'object') throw new ToolInputError(`${w} must be an object.`);
+    const item = q as Record<string, unknown>;
+    const options = item.options;
+    if (!Array.isArray(options) || options.length < 2 || options.length > 5) throw new ToolInputError(`${w}.options must have 2-5 options.`);
+    const opts = options.map((o, j) => quizText(o, `${w}.options[${j}]`, 200)!);
+    if (new Set(opts.map((o) => o.toLowerCase())).size !== opts.length) throw new ToolInputError(`${w}.options must be different from each other.`);
+    const answerIndex = item.answer_index;
+    if (typeof answerIndex !== 'number' || !Number.isInteger(answerIndex) || answerIndex < 0 || answerIndex >= opts.length) {
+      throw new ToolInputError(`${w}.answer_index must point to one of the options (0-${opts.length - 1}).`);
+    }
+    const solution = quizText(item.solution, `${w}.solution`, 1500, true);
+    return {
+      question: quizText(item.question, `${w}.question`, 500)!,
+      options: opts,
+      answerIndex,
+      explanation: quizText(item.explanation, `${w}.explanation`, 600)!,
+      ...(solution && { solution }),
+      page: null,
+    };
+  });
+  const card: AgentCard = { type: 'quiz', topic, questions };
+  ctx.cards.push(card);
+  ctx.emit({ type: 'card', card });
+  return {
+    ok: true,
+    shown: `A "Start" button for a ${questions.length}-question quiz on "${topic}" is shown under your answer. Don't repeat the questions or answers in your reply.`,
+  };
+};
+
 const MAX_FIGURES = 3;
 
 const drawFigure = async (input: Record<string, unknown>, ctx: ToolContext) => {
@@ -432,6 +518,7 @@ const HANDLERS: Record<string, (input: Record<string, unknown>, ctx: ToolContext
   get_learning_analysis: getLearningAnalysis,
   get_practice_list: getPracticeList,
   draw_figure: drawFigure,
+  create_topic_quiz: createTopicQuiz,
 };
 
 // Aracı çalıştırır ve modele gidecek tool_result içeriğini döner. Hatalar modele is_error olarak bildirilir

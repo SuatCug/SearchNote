@@ -24,7 +24,7 @@ interface EvalCase {
   anyOf?: string[];
   forbid?: string[];
   noTools?: boolean;
-  card?: 'study' | 'knowledge' | 'figure' | 'none';
+  card?: 'study' | 'knowledge' | 'figure' | 'quiz' | 'none';
   studyKind?: 'quiz' | 'note-quiz' | 'flashcards';
   cites?: boolean;
   namesNote?: boolean;
@@ -66,6 +66,7 @@ const grade = (c: EvalCase, result: Awaited<ReturnType<typeof runAgent>>) => {
   if (c.card === 'knowledge' && !result.cards.some((card) => card.type === 'knowledge')) failures.push('no knowledge card');
   if (c.card === 'none' && studyCards.length) failures.push('unexpected study card');
   if (c.card === 'figure' && !result.cards.some((card) => card.type === 'figure')) failures.push('no figure');
+  if (c.card === 'quiz' && !result.cards.some((card) => card.type === 'quiz')) failures.push('no topic quiz');
   if (c.studyKind && studyCards.length && !studyCards.some((card) => card.studyKind === c.studyKind)) {
     failures.push(`card kind ${studyCards.map((card) => card.studyKind).join(',')} ≠ ${c.studyKind}`);
   }

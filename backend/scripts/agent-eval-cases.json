@@ -507,6 +507,39 @@
       ],
       "cites": true,
       "lang": "tr"
+    },
+    {
+      "id": "quiz-topic-tr",
+      "message": "bana bubble sort ile alakalı quiz hazırla",
+      "tools": [
+        "create_topic_quiz"
+      ],
+      "forbid": [
+        "create_study_set"
+      ],
+      "card": "quiz",
+      "lang": "tr"
+    },
+    {
+      "id": "quiz-topic-count-en",
+      "message": "Quiz me on Big-O notation, 3 questions",
+      "tools": [
+        "create_topic_quiz"
+      ],
+      "card": "quiz",
+      "lang": "en"
+    },
+    {
+      "id": "quiz-subject-tr",
+      "message": "tarih ile alakalı 3 quiz hazırla",
+      "tools": [
+        "create_topic_quiz"
+      ],
+      "forbid": [
+        "create_study_set"
+      ],
+      "card": "quiz",
+      "lang": "tr"
     }
   ]
 }
