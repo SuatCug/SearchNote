@@ -13,6 +13,7 @@ import {
   Summary,
   QuizAttempt,
   AiUsage,
+  ExamReminder,
 } from '../models/index.ts';
 import { removeFile } from './storage.service.ts';
 import { removeNoteAiData } from './noteIndex.service.ts';
@@ -85,6 +86,7 @@ const deleteAccount = async (userId: string) => {
     Summary.deleteMany({ user: id }),
     QuizAttempt.deleteMany({ user: id }),
     AiUsage.deleteMany({ user: id }),
+    ExamReminder.deleteMany({ user: id }),
   ]);
 
   await User.deleteOne({ _id: id });

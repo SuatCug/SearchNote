@@ -53,6 +53,8 @@ dönülür. Yeni üyeler e-posta adreslerini doğrulamadan sitede gezemez.
 
 **Not paylaşımı**
 - PDF, DOCX, JPG/PNG ve ZIP/RAR yükleme (varsayılan en fazla 25 MB)
+- **Sayfa fotoğraflarından PDF:** telefonla çekilmiş en fazla 30 sayfa fotoğrafı (JPG/PNG, `pages` alanı) sunucuda
+  sırayla tek bir PDF'e çevrilir (her fotoğraf bir A4 sayfası olur, EXIF yönü uygulanır), sonra normal bir PDF gibi kaydedilip okunur
 - Dosya içeriğinin imzasıyla uzantının karşılaştırılması — uzantısı değiştirilmiş dosyalar reddedilir
 - PDF ve görseller için sayfa içi önizleme (pdf.js); önizleme indirme sayacını artırmaz
 - Not düzenleme/silme
@@ -87,13 +89,22 @@ dönülür. Yeni üyeler e-posta adreslerini doğrulamadan sitede gezemez.
 - **Knowledge map (`/knowledge`):** quiz cevaplarından konu bazında doğru / yanlış takibi, **ders bazında**
   gösterilir: bilgi ağacı, özet sayılar, "Where to focus" (en zayıf dersler, önce tekrar edilecek konular ve
   *Practise this course*) ve her dersin skor çubuğu + zayıf noktaları
-- **Study assistant (`/assistant`):** sohbet tabanlı AI agent. İsteğe göre notlarda arama (kaynak atıflı),
-  not bulma, quiz / flashcard hazırlama ("Start" kartı) ve bilgi haritası analizi araçlarını kendisi seçip
-  art arda çalıştırır; adımlar ve cevap akışla (SSE) gelir, sohbetler saklanır (90 gün). "Calculus 2'den 5 soru" gibi
+- **Study assistant (`/assistant`):** sohbet tabanlı AI agent. İsteğe göre şu araçları kendisi seçip art arda
+  çalıştırır: notlarda arama (kaynak atıflı), notların bir konuyu kapsayıp kapsamadığını kontrol etme, not bulma,
+  bir notu baştan sona okuma (örn. "bu notlardaki soruları çöz"), quiz / flashcard hazırlama ("Start" kartı),
+  kendi yazdığı konu quizi, özet PDF, şekil çizimi ve bilgi haritası analizi; adımlar ve cevap akışla (SSE) gelir, sohbetler saklanır (90 gün). "Calculus 2'den 5 soru" gibi
   isteklerde quiz doğrudan *New questions* ile ve istenen sayıda açılır; kartta notun adı ve yükleyeni yazar.
   Kaynak sayfalar cevabın altında listelenir. Quiz bitince *Review with the assistant* ile sonuç yorumlatılır.
-  Web'de ve mobilde vardır. Davranış kuralları ve değerlendirme seti (`npm run eval:agent`, 41 senaryo):
+  Web'de ve mobilde vardır. Davranış kuralları ve değerlendirme seti (`npm run eval:agent`, 53 senaryo):
   [docs/ai-agent.md](docs/ai-agent.md)
+  - **Özet PDF:** "bubble sort hakkında özet PDF hazırla" gibi isteklerde başlıklı bölümler, maddeler ve en fazla
+    2 şekilden oluşan bir özet yazar. Konu notlarda geçiyorsa notlardan (kaynak not ve sayfalarıyla), geçmiyorsa
+    genel bilgiyle yazar. Cevabın altındaki kartta *Open PDF* ve *Save to my study files* bulunur. PDF sunucuda
+    pdfkit ile üretilir (Türkçe karakterler için DejaVu gömülü) ve dosya olarak saklanmaz. Kaydedilen özetten
+    quiz / flashcard da açılabilir. Özetler 90 gün sonra silinir, kaydedilmiş not kalır
+  - **Şekil çizimi:** fonksiyon grafikleri ve geometri çizimleri (nokta, doğru, vektör, çokgen, çember, açı, metin).
+    Model resim üretmez, JSON bir "tarif" verir. Backend tarifi doğrular, web ve mobil aynı `figure.ts` ile SVG'ye
+    çevirir (ifadeler `eval` kullanılmadan, küçük bir ayrıştırıcıyla hesaplanır)
 - Maliyet kontrolü için kullanıcı başına günlük soru / set sınırı; API anahtarı yoksa arama yine çalışır
 
 **👀 Ziyaretçi deneyimi**
@@ -156,6 +167,10 @@ dönülür. Yeni üyeler e-posta adreslerini doğrulamadan sitede gezemez.
 - Aynı aramada eşleşen kişilerin de listelenmesi
 - Üniversite, bölüm, dönem, dosya türü filtreleri ve en yeni / en çok beğenilen / en çok indirilen sıralaması
 
+**🔒 Only me sekmesi**
+- Kendi profilindeki *Only me* sekmesinde yüklediğin kişisel çalışma dosyaları ve asistandan kaydettiğin özetler
+  durur. Bunları sadece sen görürsün, başka hiçbir listede çıkmazlar
+
 **📱 Mobil deneyim**
 - Telefonda alt sekme çubuğu ve ortada "+" yükleme butonu
 - Akışın üstünde kısayol kartları (Explore, Saved, My notes, My groups), hikâye tarzı "Active now" şeridi,
@@ -180,7 +195,8 @@ dönülür. Yeni üyeler e-posta adreslerini doğrulamadan sitede gezemez.
 - Ziyaretçilere açık listeleme / arama / önizleme uçlarında IP başına dakikalık sınır (listeleme 120, kişi
   araması 60, önizleme 30; üyeler etkilenmez). Gerçek IP için `trust proxy` açık (Render önünde tek proxy)
 - Dosyalar Cloudinary'de (not dosyaları imzalı / yetkili erişimle) ya da yapılandırılmamışsa yerel diskte
-- Yapay zekâ: Anthropic Claude API (cevaplar, quiz / flashcard, OCR), metin çıkarma için unpdf + mammoth
+- Yapay zekâ: Anthropic Claude API (cevaplar, quiz / flashcard, OCR, asistan), metin çıkarma için unpdf + mammoth,
+  PDF üretimi (özetler, sayfa fotoğrafları) için pdfkit
 - Özellik anahtarları: `REQUIRE_EMAIL_VERIFICATION`, `REQUIRE_EDU_EMAIL` (`.env` üzerinden açılıp kapatılır)
 - `npm run seed` ile demo kullanıcı, not, grup ve sohbet verisinin yüklenmesi; `npm run seed:people` ile
   uygulamayı API üzerinden gerçek kullanıcı gibi kullanan 5 örnek kişi (aynı zamanda uçtan uca deneme)
@@ -211,7 +227,7 @@ dönülür. Yeni üyeler e-posta adreslerini doğrulamadan sitede gezemez.
 |---|---|
 | **Frontend** | React 19 + TypeScript (strict), Vite 8, Redux Toolkit + RTK Query, React Router 7, Tailwind CSS 4, Socket.io Client, lucide-react, pdf.js (pdfjs-dist), oxlint |
 | **Backend** | Node.js + TypeScript (strict, derleme adımı yok — Node `.ts` dosyalarını doğrudan çalıştırır), Express 5, MongoDB + Mongoose, Socket.io, JWT (jsonwebtoken), bcryptjs, express-validator, Multer, helmet, morgan, cors, Nodemailer, dotenv |
-| **Yapay zekâ** | Anthropic Claude API (`@anthropic-ai/sdk`), unpdf, mammoth, KaTeX, isteğe bağlı Voyage AI embeddings + Atlas Vector Search |
+| **Yapay zekâ** | Anthropic Claude API (`@anthropic-ai/sdk`), unpdf, mammoth, pdfkit, KaTeX, isteğe bağlı Voyage AI embeddings + Atlas Vector Search |
 | **Giriş** | Google Identity Services (web), Google token doğrulaması (backend) |
 | **Depolama** | Cloudinary (yapılandırılmamışsa `backend/uploads` yerel disk) |
 | **Mobil** | Expo + React Native (TypeScript), Expo Router, TanStack Query, Socket.io Client, expo-notifications, Google Sign-In, EAS Build — ayrı repo: [mobil-app](https://github.com/SuatCug/mobil-app) |
@@ -226,13 +242,16 @@ proje4/
 │   ├── controllers/         # auth, note, comment, user, group, message, notification, stats, contact, ai
 │   ├── middlewares/         # auth (+ doğrulanmamış oturum kilidi), verified, validate, upload, rateLimit, error
 │   ├── models/              # User, Note, Group, GroupMessage, Conversation, DirectMessage,
-│   │                        # Notification, ContactMessage, NoteChunk, StudySet, Topic, QuizAttempt, AiUsage
+│   │                        # Notification, ContactMessage, NoteChunk, StudySet, Topic, QuizAttempt, AiUsage,
+│   │                        # AssistantChat, Summary
 │   ├── routes/              # /api/* uç tanımları
 │   ├── services/            # realtime (socket emit + çevrimiçi durum), storage, notification, note
 │   │                        # (görünürlük kuralları), group, block, mail (Brevo / SMTP), noteIndex (metin
-│   │                        # çıkarma + arama), ai (Claude), practice, knowledge
+│   │                        # çıkarma + arama), ai (Claude), practice, knowledge, scan (fotoğraf → PDF),
+│   │                        # agent/ (asistan döngüsü, araçlar, özet PDF, figure.ts)
 │   ├── sockets/             # Socket.io sunucusu: JWT el sıkışması, kullanıcı/grup odaları, presence
-│   ├── scripts/             # seed.ts (demo veri), seedPeople.ts (örnek kişiler), migrateToCloudinary.ts
+│   ├── scripts/             # seed.ts (demo veri), seedPeople.ts (örnek kişiler), migrateToCloudinary.ts,
+│   │                        # evalAgent.ts + agent-eval-cases.json (asistan değerlendirme seti)
 │   ├── types/               # Express req.user tanımı, ortak tipler
 │   ├── validations/         # express-validator kural setleri
 │   ├── utils/               # jwt, pagination, regex (kelime bazlı arama), dosya imzası kontrolü
@@ -246,15 +265,16 @@ proje4/
 │       │   ├── feed/        # SocialHome, NotePostCard, FeedSidebar, FeedRightRail, mobil ekler
 │       │   ├── layout/      # Navbar, GuestNavbar, NotificationBell, Footer, MobileTabBar ...
 │       │   ├── notes/       # BrowseNotes, NoteCard, CommentSection, FilterBar, PdfPages, StudyModal ...
-│       │   ├── ai/          # Learn with AI çizimleri, UploadStudyFileModal
+│       │   ├── ai/          # Learn with AI çizimleri, UploadStudyFileModal, SummaryCard, FigureCard
 │       │   ├── groups/      # grup kartları, sohbet, üye ve istek listeleri
 │       │   ├── messages/    # konuşma listesi ve sohbet paneli
 │       │   └── users/       # avatar, takip/engelle butonları, kişi sonuçları
 │       ├── pages/           # LandingPage, HomePage, NoteDetail, Profile, Groups, Messages,
-│       │                    # Upload/Edit, Ask, Practice, Knowledge, About, Help, Contact, Legal ...
+│       │                    # Upload/Edit, Ask, Practice, Knowledge, Assistant, About, Help, Contact, Legal ...
 │       ├── services/        # RTK Query API dilimleri (auth, notes, users, groups, messages,
 │       │                    # notifications, stats, contact, ai)
-│       └── lib/             # socket istemcisi, sabitler, biçimlendirme, indirme yardımcıları
+│       └── lib/             # socket istemcisi, sabitler, biçimlendirme, indirme, assistantStream, figure.ts
+├── docs/ai-agent.md         # Study assistant tasarımı, araçlar, SSE olayları
 └── docs/screenshots/        # README ekran görüntüleri
 ```
 
@@ -360,6 +380,7 @@ npm run dev                 # http://localhost:5173
 | backend | `npm run seed:clear` | Demo veriyi sil |
 | backend | `npm run seed:people` · `npm run seed:people:clear` | Örnek kişileri oluştur (yerel API açık olmalı) / sil |
 | backend | `npm run migrate:cloudinary` | Yerel diskteki dosyaları Cloudinary'ye taşı |
+| backend | `npm run eval:agent` | Study assistant değerlendirme seti (prompt / araç / model değişikliğinden önce ve sonra) |
 | frontend | `npm run dev` | Vite geliştirme sunucusu |
 | frontend | `npm run build` | Tip kontrolü + üretim derlemesi (`dist/`) |
 | frontend | `npm run typecheck` | Sadece TypeScript tip kontrolü |
@@ -388,10 +409,10 @@ görür, hiçbir listede çıkmaz ve düzenlemeyle herkese açılamaz.
 | `POST` | `/auth/verify-email` · `/auth/resend-verification` 🔒 | E-posta doğrulama |
 | `GET` | `/universities` · `/universities/departments` | Okul ve bölüm listeleri |
 | `GET` | `/notes` 👀 | Not arama ve filtreleme (`q`, `university`, `department`, `courseCode`, `sort` ...); ziyaretçiye sadece herkese açık notlar |
-| `GET` | `/notes/feed` · `/notes/saved` 🔒 | Takip edilenlerin notları / kaydedilen notlar |
+| `GET` | `/notes/feed` · `/notes/saved` · `/notes/private` 🔒 | Takip edilenlerin notları / kaydedilen notlar / kendi özel çalışma dosyaların (*Only me*) |
 | `GET` | `/notes/filters` · `/notes/trending-courses` 👀 | Filtre seçenekleri / popüler dersler |
 | `GET` | `/notes/:id` | Not detayı (paylaşılan bağlantılar için herkese açık) |
-| `POST` · `PATCH` · `DELETE` | `/notes` · `/notes/:id` 🔒 | Not yükleme (multipart, alan: `file`; isteğe bağlı `visibility`, `group`) / düzenleme / silme |
+| `POST` · `PATCH` · `DELETE` | `/notes` · `/notes/:id` 🔒 | Not yükleme (multipart, alan: `file` ya da en fazla 30 sayfa fotoğrafı `pages`; isteğe bağlı `visibility`, `group`) / düzenleme / silme |
 | `GET` | `/notes/:id/preview` 👀 · `/notes/:id/download` 🔒 | Önizleme (görünürlük kuralları geçerli) / indirme |
 | `POST` · `DELETE` | `/notes/:id/like` 🔒 · `/notes/:id/save` 🔒 | Beğeni / kaydetme |
 | `GET` | `/notes/:id/likes` 🔒 | Beğenenler listesi (sayfalı) |
@@ -428,7 +449,9 @@ görür, hiçbir listede çıkmaz ve düzenlemeyle herkese açılamaz.
 | `GET` | `/ai/practice` · `/ai/knowledge` 🔒 | Quiz listesi (`q` ile arama) / kişisel bilgi haritası |
 | `POST` | `/ai/agent/messages` 🔒 | Study assistant'a mesaj (`message`, isteğe bağlı `chatId`, `noteId`); cevap Server-Sent Events akışıdır (olaylar: docs/ai-agent.md) |
 | `GET` · `DELETE` | `/ai/agent/chats` · `/ai/agent/chats/:id` 🔒 | Kendi asistan sohbetleri: liste / detay / silme |
-| `POST` | `/ai/files` 🔒 | Kişisel çalışma dosyası yükleme (multipart, alan: `file`; isteğe bağlı `title`, `courseCode`). Silme: `DELETE /notes/:id` |
+| `GET` | `/ai/summaries/:id/pdf` 🔒 | Asistanın özetini PDF olarak indir (`?inline=1` tarayıcıda açar) |
+| `POST` | `/ai/summaries/:id/save` 🔒 | Özeti kişisel çalışma dosyası olarak kaydet (zaten kayıtlıysa aynı notu döner) |
+| `POST` | `/ai/files` 🔒 | Kişisel çalışma dosyası yükleme (multipart, alan: `file` ya da `pages`; isteğe bağlı `title`, `courseCode`). Silme: `DELETE /notes/:id` |
 | `GET` | `/stats` | Herkese açık topluluk sayaçları (tanıtım sayfası) |
 | `POST` | `/contact` | İletişim formu |
 

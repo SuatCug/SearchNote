@@ -42,6 +42,7 @@ type StoredMessage = {
     figure?: { kind?: string; title?: string; functions?: { expr: string }[] } | null;
     topic?: string | null;
     questions?: { question: string }[] | null;
+    reminder?: { _id: string; title: string; examDate: string } | null;
   }[] | null;
 };
 const toHistory = (messages: StoredMessage[]): HistoryMessage[] => {
@@ -70,6 +71,9 @@ const toHistory = (messages: StoredMessage[]): HistoryMessage[] => {
           .filter((c) => c.type === 'quiz')
           .map((c) => `Wrote a ${c.questions?.length ?? 0}-question quiz on "${c.topic ?? ''}"`),
         ...(m.cards ?? []).filter((c) => c.type === 'summary').map((c) => `Wrote a summary PDF "${c.topic ?? ''}"`),
+        ...(m.cards ?? [])
+          .filter((c) => c.type === 'reminder' && c.reminder)
+          .map((c) => `Saved exam reminder "${c.reminder!.title}" on ${c.reminder!.examDate} (reminder_id ${c.reminder!._id})`),
       ].filter(Boolean);
       return { role: 'assistant', text: refs.length ? `${m.text}\n\n(${refs.join('. ')})` : m.text };
     });
@@ -147,7 +151,7 @@ const sendMessage = asyncHandler<AuthedRequest>(async (req, res) => {
   try {
     const history = chat ? toHistory(chat.messages) : [];
     if (!chat) {
-      chat = new AssistantChat({ user: userId, title: message.replace(/\s+/g, ' ').slice(0, 80), messages: [] });
+      chat = new AssistantChat({ user: userId, title: message.replace(/^\(Exam reminder[^)]*\)\s*/, '').replace(/\s+/g, ' ').slice(0, 80), messages: [] });
     }
     chat.messages.push({ role: 'user', text: message });
     await chat.save();
@@ -156,6 +160,7 @@ const sendMessage = asyncHandler<AuthedRequest>(async (req, res) => {
 
     const result = await runAgent({
       userId,
+      chatId: String(chat._id),
       history,
       message,
       note,

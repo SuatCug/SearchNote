@@ -28,7 +28,9 @@ const cardSchema = new mongoose.Schema(
     // figure: asistanın çizdiği grafik / geometri tarifi (services/agent/figure.ts, normalize edilmiş halde).
     // quiz: asistanın yazdığı konu quizi (topic + questions).
     // summary: asistanın yazdığı özet (summaryId → Summary; topic = başlık).
-    type: { type: String, enum: ['study', 'knowledge', 'figure', 'quiz', 'summary'], required: true },
+    // reminder: kurulan sınav hatırlatıcısı (services/examReminder.service.ts toReminderJSON biçiminde).
+    type: { type: String, enum: ['study', 'knowledge', 'figure', 'quiz', 'summary', 'reminder'], required: true },
+    reminder: { type: mongoose.Schema.Types.Mixed, default: undefined },
     summaryId: String,
     fromNotes: Boolean,
     topic: String,

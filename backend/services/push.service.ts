@@ -181,6 +181,7 @@ const CATEGORY_OF: Record<NotificationType, PushCategory> = {
   group_join: 'groupRequests',
   group_request: 'groupRequests',
   group_approved: 'groupRequests',
+  exam_reminder: 'reminders',
 };
 
 // Bildirimler sayfasındaki olaylar (beğeni, yorum, takip, grup)
@@ -229,6 +230,8 @@ const pushActivity = async ({
       url: `/groups/${group}`,
       tag: `group-approved:${group}`,
     },
+    // Sınav hatırlatmaları examReminder.service.ts'ten doğrudan sendPush ile gider; burası tip bütünlüğü için.
+    exam_reminder: { body: `${text ?? 'Your exam'} is tomorrow. Want to study together?`, url: '/assistant', tag: 'exam' },
   };
   await sendPush([recipient], CATEGORY_OF[type], { title: 'SearchNote', ...content[type] });
 };

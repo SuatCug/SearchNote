@@ -15,3 +15,4 @@ export { Topic } from './topic.model.ts';
 export { QuizAttempt } from './quizAttempt.model.ts';
 export { AssistantChat } from './assistantChat.model.ts';
 export { Summary } from './summary.model.ts';
+export { ExamReminder } from './examReminder.model.ts';

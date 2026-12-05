@@ -16,6 +16,10 @@ ve cevabı akışla yazar. Örnekler:
 | "Calculus notlarımı bul ve en uygun olanından flashcard hazırla" | `find_notes` → en uygun notu seçer → `create_study_set` → "Start" kartı |
 | "Zayıf konularım ne?" | `get_learning_analysis` → zayıf konular + neden + öneri, bilgi haritası bağlantısı |
 | "O nottan quiz de yap" (devam) | Önceki mesajdaki notu geçmişten çözer → `create_study_set` |
+| "Bubble sort'tan 5 soru sor" | `create_topic_quiz` → soruları kendisi yazar, "Start" kartı sohbette quiz penceresini açar |
+| "Bu fotoğraflardaki soruları çöz" | `read_note` → notun tüm metnini sırayla okur ve soruları çözer |
+| "Türev hakkında özet PDF hazırla" | (notlarda varsa `search_notes`) → `create_summary` → *Open PDF* / *Save to my study files* kartı |
+| "f(x) = x² − 4'ün grafiğini çiz" | `draw_figure` → cevabın altında grafik (kökler etiketli noktalar) |
 | "Yemek tarifi yaz" | Kibarca reddeder, çalışmaya yönlendirir |
 
 Bu, planın 8. bölümündeki agent tanımını karşılar: **araç seçimi + karar verme + çok adımlı yürütme**.
@@ -35,7 +39,10 @@ POST /api/ai/agent/messages  ──SSE──►  agent.controller.sendMessage
                                          │  (en fazla 5 araç turu; son tur tool_choice: none)
                                          │                                       ├─ noteIndex.searchNotesContent (RAG)
                                          │                                       ├─ practice.searchPracticeNotes / buildPracticeList
-                                         │                                       └─ knowledge.buildKnowledgeMap
+                                         │                                       ├─ knowledge.buildKnowledgeMap
+                                         │                                       ├─ NoteChunk (read_note: notun tüm metni)
+                                         │                                       ├─ figure.normalizeFigure (draw_figure)
+                                         │                                       └─ summary.normalizeSummary → Summary (create_summary)
                                          ▼
                                        cevap + kaynaklar + kartlar → AssistantChat (MongoDB)
 ```
@@ -52,22 +59,84 @@ mantık tek yerde kalır.
 | `backend/services/agent/agent.service.ts` | Sistem talimatı, tool use döngüsü, akış, maliyet logu, deneme (mock) modu |
 | `backend/services/agent/tools.ts` | Araç şemaları, girdi doğrulama, görünürlük kontrolü, araç uygulamaları, SSE olay tipleri |
 | `backend/controllers/agent.controller.ts` | SSE uç noktası, sohbet listeleme / okuma / silme, geçmiş hazırlama |
+| `backend/services/agent/figure.ts` | Şekil tarifinin doğrulanması (`normalizeFigure`), aralık hesabı, ifade ayrıştırıcı, çizim parçaları (`layoutFigure`) |
+| `backend/services/agent/summary.ts` | Özet girdisinin doğrulanması (`normalizeSummary`) ve pdfkit ile PDF üretimi (`renderSummaryPdf`) |
+| `backend/controllers/summary.controller.ts` | Özet PDF indirme ve "Save to my study files" |
 | `backend/models/assistantChat.model.ts` | Sohbet ve mesajlar (90 gün TTL) |
-| `frontend/src/pages/AssistantPage.tsx` | Sohbet ekranı, adım göstergesi, [n] atıfları, kaynaklar, kartlar |
+| `backend/models/summary.model.ts` | Asistanın özetleri (sadece sahibi görür, 90 gün TTL) |
+| `frontend/src/pages/AssistantPage.tsx` | Sohbet ekranı, adım göstergesi, kaynaklar, kartlar |
+| `frontend/src/components/ai/SummaryCard.tsx` | Özet kartı: PDF açma / indirme, kaydetme, kaydedilen özetten quiz / flashcard |
+| `frontend/src/components/ai/FigureCard.tsx` · `frontend/src/lib/figure.ts` | Şekli SVG olarak çizer |
 | `frontend/src/lib/assistantStream.ts` | `fetch` + `ReadableStream` ile SSE okuma |
+
+`figure.ts` **üç yerde aynen durur:** `backend/services/agent/figure.ts`, `frontend/src/lib/figure.ts` ve
+`proje5/mobil-app/src/lib/figure.ts`. Birinde yapılan değişiklik diğer ikisine de kopyalanmalı (PDF'teki çizim ile
+uygulamadaki çizim aynı `layoutFigure` çıktısından üretilir).
 
 ## 3. Araçlar
 
 | Araç | Girdi | Çağırdığı servis | Yan etki |
 |---|---|---|---|
 | `search_notes` | `query`, `note_id?`, `course?` | `searchNotesContent` (Voyage embedding + Atlas Vector Search + metin araması) | Kaynakları numaralar, `sources` olayı |
+| `check_notes` | `topic` | `searchNotesContent` (not başına 1 parça, en fazla 5 aday, kısa alıntı) | — (öğrenciye gösterilmez; genel bir soruda ilgili not önerip önermeyeceğine karar vermek için) |
 | `find_notes` | `query` | `searchPracticeNotes` | — |
-| `create_study_set` | `note_id`, `kind` (`note-quiz` / `quiz` / `flashcards`) | Not görünürlüğü + hazır olma kontrolü | `card` olayı (Start düğmesi) |
+| `read_note` | `note_id` | Görünürlük kontrolü + `NoteChunk` (sayfa sırasıyla, en fazla ~15.000 karakter) | — (fotoğraflanmış sayfaların sorularını çözmek gibi notun tamamı gerektiğinde) |
+| `create_study_set` | `note_id`, `kind` (`note-quiz` / `quiz` / `flashcards`), `count?` | Not görünürlüğü + hazır olma kontrolü | `card` olayı (`study`, Start düğmesi) |
+| `create_topic_quiz` | `topic`, `questions[]` (3-10 soru, 4 şık, `answer_index`, `explanation`, `solution?`) | Girdi doğrulama | `card` olayı (`quiz`); quiz sohbette saklanır, cevaplar bilgi haritasına yazılmaz |
+| `create_summary` | `title`, `from_notes`, `sections[]` (`heading`, `text?`, `bullets?`, `figure?`) | `normalizeSummary` → `Summary` kaydı | `card` olayı (`summary`) |
+| `draw_figure` | `kind` (`graph` / `geometry`), `title?`, `functions?`, `shapes?`, `x_range?`, `y_range?`, `axes?`, `grid?` | `normalizeFigure` | `card` olayı (`figure`); cevap başına en fazla 2 şekil |
 | `get_learning_analysis` | — | `buildKnowledgeMap` | `card` olayı (bilgi haritası bağlantısı) |
 | `get_practice_list` | — | `buildPracticeList` | — |
 
-Hiçbir araç veri silmez, paylaşmaz ya da düzenlemez. Araç hataları modele `is_error: true` ile bildirilir. Model
+Hiçbir araç başkalarının verisini silmez, paylaşmaz ya da düzenlemez; yazdıkları tek şey öğrencinin kendi özet
+kaydıdır (`create_summary`). Araç hataları modele `is_error: true` ile bildirilir. Model
 girdiyi düzeltip yeniden dener ya da öğrenciye açıklar. Beklenmeyen sunucu hataları loglanır.
+
+### Özet PDF (`create_summary`)
+
+- Öğrenci özet, özet sayfası ya da PDF istediğinde kullanılır; normal açıklamalarda kullanılmaz.
+- Notlardan istendiyse ya da konu notlarda açıkça geçiyorsa önce `search_notes` çağrılır, özet o parçalardan
+  `[n]` atıflarıyla yazılır (`from_notes: true`). Atıflar `normalizeSummary` tarafından metinden çıkarılıp kaynak
+  listesine (not + sayfalar) çevrilir. Aksi halde genel bilgiyle, atıfsız yazılır.
+- Sınırlar: 2-8 bölüm (talimatta 3-7), bölüm başına en fazla 10 madde, en fazla 2 şekil, toplam ~12.000 karakter.
+  Markdown kalın / başlık işaretleri temizlenir. Matematik LaTeX değil Unicode ile yazılır.
+- PDF her istekte `Summary` kaydından pdfkit ile üretilir (dosya saklanmaz); Türkçe karakterler için DejaVu yazı
+  tipi gömülüdür. Şekiller uygulamadaki çizimle aynı `layoutFigure` parçalarından çizilir.
+- **Save to my study files:** PDF, özel (`visibility: private`) bir çalışma dosyası olarak kaydedilir ve arka
+  planda indekslenir; sonra quiz / flashcard açılabilir, asistan içinde aranabilir. Profilde *Only me* sekmesinde
+  görünür. İkinci kez basılınca aynı not döner (ilk sürümün uzantısız bozuk kaydı varsa silinip yeniden oluşturulur).
+  Kişi başına en fazla 100 özel dosya.
+- Özet kayıtları son güncellemeden 90 gün sonra silinir; kaydedilmiş not kalır. Başkasının özeti `404` döner.
+
+### Şekiller (`draw_figure`)
+
+Model resim üretmez; bir **tarif** (JSON) verir: `graph` için en fazla 4 fonksiyon (`x^2 - 4`, `2*sin(x)`, …),
+`geometry` için en fazla 40 şekil (nokta, doğru parçası, doğru, vektör, çokgen, çember, açı, metin). Sayılar
+`"2*pi"` gibi sabit ifadeler olabilir. Backend `normalizeFigure` ile doğrular ve verilmeyen `x` / `y` aralıklarını
+hesaplar; web ve mobil aynı tarifi `layoutFigure` ile SVG parçalarına çevirir. İfadeler `eval` ile değil, dosyadaki
+küçük ayrıştırıcıyla hesaplanır. Hatalı tarif modele `is_error` ile geri döner ve model düzeltip yeniden dener.
+
+### Sınav hatırlatıcısı (`set_exam_reminder`, `list_exam_reminders`, `cancel_exam_reminder`)
+
+Öğrenci "çarşamba CENG213 vizem var" deyince asistan izin sormadan sınavı kaydeder (`ExamReminder`). Asistanın
+yazdığı tek şey budur; başka veri değiştirmez.
+
+- Tarih: her kullanıcı mesajının sonuna bugünün tarihi eklenir (`todayContext`, İstanbul saati; sistem talimatı
+  önbellekte sabit kalsın diye orada değil). "Çarşamba" = bugünden sonraki ilk çarşamba. Türkiye sabit UTC+3.
+- Hatırlatma: sınavdan önceki gün **10:00**'da (`REMIND_HOUR`). Sınav yarınsa ve saat geçtiyse ayrıca hatırlatma
+  yok (`remindAt: null`); sınav bugünse kayıt açılmaz, asistan hemen çalışmaya yardım eder. Aynı gün + aynı ad
+  tekrar söylenirse kayıt güncellenir; kişi başına en fazla 20 yaklaşan sınav; kayıt sınavdan 30 gün sonra silinir (TTL).
+- Zamanlayıcı (`services/examReminder.service.ts`, dakikada bir): zamanı gelen kaydı atomik olarak `sent` yapıp
+  alır (çift gönderim olmaz), `exam_reminder` bildirimi oluşturur (actor = öğrencinin kendisi, arayüzde "Study
+  assistant"), socket ile zil yenilenir, uygulaması kapalıysa telefona push gider (`reminders` kategorisi).
+  Sunucu kapalıyken sınav günü geldiyse bildirim atlanır.
+- Bildirime dokununca `/assistant?exam=<id>`: boş sohbette "Your exam X is tomorrow. Want to study together?" ve
+  hazır seçenekler (quiz, özet, günlük plan, zor konular). Gönderilen mesaj `(Exam reminder: <sınav>, <tarih>)` ön
+  ekiyle gider; model isteğin hatırlatmadan geldiğini anlar, ön ek balonda ve sohbet başlığında gösterilmez.
+- Sohbette `reminder` kartı: sınav günü, hatırlatma zamanı, **Cancel**. REST: `GET /api/ai/reminders`,
+  `GET /api/ai/reminders/:id`, `DELETE /api/ai/reminders/:id`.
+- Eski mobil sürümler bilinmeyen bildirim türünde bozulmasın diye `exam_reminder` sadece
+  `?include=reminders` gönderen istemcilere listelenir/sayılır (web ve yeni mobil gönderir).
 
 ## 4. Akış (SSE) sözleşmesi
 
@@ -81,13 +150,15 @@ Akış başlamadan oluşan hatalar normal JSON döner (401/403, 404, 409 sohbet 
 | `chat` | `id`, `title` | Sohbet kimliği (yeni sohbette adres buna geçer) |
 | `step` | `tool`, `label` | Bir araç çalışmaya başladı ("Searching your notes") |
 | `sources` | `sources[]` | Şimdiye kadar bulunan kaynaklar (`n`, not, sayfa, alıntı); sonda atıf yapılanlar |
-| `card` | `card` | `{type:'study', noteId, noteTitle, studyKind}` ya da `{type:'knowledge'}` |
+| `card` | `card` | `{type:'study', noteId, noteTitle, noteAuthor?, studyKind, count?}` · `{type:'knowledge'}` · `{type:'quiz', topic, questions}` · `{type:'summary', summaryId, topic, fromNotes}` · `{type:'figure', figure}` |
 | `text` | `delta` | Cevap metninin parçası |
 | `done` | `messageId` | Cevap kaydedildi |
 | `error` | `message` | Cevap tamamlanamadı (yazılan kısım `incomplete` olarak saklanır) |
 
-Diğer uç noktalar: `GET /api/ai/agent/chats`, `GET /api/ai/agent/chats/:id`, `DELETE /api/ai/agent/chats/:id`.
-Hepsi oturum açmış ve e-postası doğrulanmış kullanıcı ister, sadece kendi sohbetlerine erişir.
+Diğer uç noktalar: `GET /api/ai/agent/chats`, `GET /api/ai/agent/chats/:id`, `DELETE /api/ai/agent/chats/:id`,
+`GET /api/ai/summaries/:id/pdf` (`?inline=1` tarayıcıda açar) ve `POST /api/ai/summaries/:id/save`.
+Hepsi oturum açmış ve e-postası doğrulanmış kullanıcı ister, sadece kendi sohbetlerine / özetlerine erişir.
+PDF ucu `Authorization` başlığı istediği için web PDF'i `fetch` ile blob olarak alır.
 
 ## 5. Model ve maliyet
 
@@ -126,13 +197,15 @@ Hepsi oturum açmış ve e-postası doğrulanmış kullanıcı ister, sadece ken
 
 ### Değerlendirme seti (evaluation)
 
-`npm run eval:agent` (backend) komutu `backend/scripts/agent-eval-cases.json` dosyasındaki 41 isteği gerçek
+`npm run eval:agent` (backend) komutu `backend/scripts/agent-eval-cases.json` dosyasındaki 53 isteği gerçek
 modelle asistana sorar. Her cevabı **kodla** puanlar, LLM hakemi kullanmaz:
 
 - Beklenen araçlar çağrıldı mı (`tools`, `anyOf`), istenmeyen bir araç çağrıldı mı (`forbid`, `noTools`)?
 - Doğru kart çıktı mı (`card`, `studyKind`)?
 - İçerik cevabında `[n]` atfı ve kaynak var mı (`cites`)?
 - Cevap öğrencinin dilinde mi (`lang`)?
+- Netleştirme sorusu soruldu mu (`asks`), notta olmayan konuda atıf yapılmadı mı (`noCites`), cevap çok uzun mu
+  (`maxChars`), beklenen ifade geçiyor mu (`mentions`), kartta notun adı ve istenen sayı var mı (`namesNote`, `count`)?
 - Ortak kurallar: sohbete quiz sorusu yazılmamalı, öğrenciden PDF veya dosya istenmemeli, cevap boş olmamalı.
 
 Sohbet kaydedilmez ve kota düşmez; Haiku ile bir tur birkaç sent tutar. Başarı oranı %85'in altındaysa çıkış
@@ -147,7 +220,7 @@ hazırla" deyince asistan "PDF'den mi, kendim mi üreteyim?" diye soruyordu. İl
 ### Davranış rehberi
 
 Sistem talimatı `SearchNote_AI_Agent_Kullanici_Davranisi_ve_Kalite_Rehberi.md` dosyasına göre düzenlendi
-(2026-12-04, `PROMPT_VERSION` 2026-12-04.3; sürüm her log satırında `v=` olarak görünür):
+(2026-12-04, şu an `PROMPT_VERSION` 2026-12-05.9; sürüm her log satırında `v=` olarak görünür):
 
 - Önce isteği anla, sonra araç seç. Selamlaşma, teşekkür ve genel sorularda ("RAG nedir?") araç çağrılmaz. Notlarla
   ilgili sorularda önce aranır; bir şeyin notta olup olmadığı aramadan söylenmez. Arama boş dönerse bir kez de
@@ -183,7 +256,10 @@ ve `search_notes`). `ask` parametresi hemen adresten silinir, böylece sayfa yen
 Artık dürüstçe şöyle yazılabilir:
 
 - Claude tool use ile **çok adımlı AI agent** geliştirdim: model, kullanıcının isteğine göre not arama (RAG),
-  not bulma, quiz/flashcard hazırlama ve öğrenme analizi araçlarından gerekenleri seçip art arda çalıştırıyor.
+  not bulma, notu baştan sona okuma, quiz/flashcard hazırlama, konu quizi yazma, özet PDF, şekil çizimi ve
+  öğrenme analizi araçlarından gerekenleri seçip art arda çalıştırıyor.
+- Modele resim ürettirmek yerine doğrulanan bir JSON tarifi verdirdim: grafikler her zaman doğru noktalardan
+  geçiyor; aynı tarif web, mobil ve sunucuda üretilen PDF'te aynı şekilde çiziliyor.
 - Cevabı ve agent adımlarını Server-Sent Events ile **akışla** gösterdim; kaynak sayfalara [n] atıfları ekledim.
 - Yetkiyi modele değil koda bıraktım: araçlar kullanıcıya kapsamlı ve salt okunur, görünürlük kontrolü araç
   içinde. Prompt injection'a karşı da en temel savunma bu.

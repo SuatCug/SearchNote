@@ -10,7 +10,7 @@ import UserAvatar from '@/components/users/UserAvatar';
 import NotePostCard from './NotePostCard';
 import FeedSidebar from './FeedSidebar';
 import FeedRightRail from './FeedRightRail';
-import { ActiveNowStrip, CourseChips, MobileShortcuts, SuggestionsCarousel } from './MobileFeedExtras';
+import { ActiveNowStrip, CourseChips, LearnWithAi, MobileShortcuts, SuggestionsCarousel } from './MobileFeedExtras';
 import { useGetFeedQuery, useGetNotesQuery, useGetSavedNotesQuery } from '@/services/notesApi';
 import { getErrorMessage } from '@/lib/getErrorMessage';
 import { useKeepInViewOnChange } from '@/hooks/useKeepInViewOnChange';
@@ -81,15 +81,19 @@ function Feed({ tab }: { tab: FeedTab }) {
   return (
     <div className="mx-auto max-w-2xl">
       <Composer />
-      <MobileShortcuts />
+      {/* Telefonda mobil uygulamadaki sıra: paylaş kutusu, aktif olanlar, Learn with AI, sekmeler */}
+      <div className="hidden lg:block">
+        <MobileShortcuts />
+      </div>
       <ActiveNowStrip />
+      <LearnWithAi />
       <CourseChips />
 
       <div
         ref={tabsRef}
         role="tablist"
         aria-label="Feed"
-        className="mt-4 mb-4 flex scroll-mt-20 gap-1 overflow-x-auto rounded-xl bg-gray-200/70 p-1"
+        className="mt-3 mb-4 flex scroll-mt-20 border-b border-gray-200 lg:mt-4 lg:gap-1 lg:overflow-x-auto lg:rounded-xl lg:border-0 lg:bg-gray-200/70 lg:p-1"
       >
         {TABS.map(({ id, label, icon: Icon }) => (
           <button
@@ -98,11 +102,11 @@ function Feed({ tab }: { tab: FeedTab }) {
             role="tab"
             aria-selected={tab === id}
             onClick={() => setSearchParams(id === 'all' ? {} : { tab: id })}
-            className={`flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${
-              tab === id ? 'bg-white text-navy-700 shadow-sm' : 'text-gray-500 hover:text-gray-800'
+            className={`-mb-px flex h-[42px] min-w-0 flex-auto items-center justify-center gap-1.5 whitespace-nowrap border-b-2 px-0.5 text-[15px] font-bold transition-colors lg:mb-0 lg:h-auto lg:flex-1 lg:rounded-lg lg:border-b-0 lg:px-3 lg:py-2 lg:text-sm lg:font-semibold ${
+              tab === id ? 'border-navy-900 text-navy-900 lg:bg-white lg:text-navy-700 lg:shadow-sm' : 'border-transparent text-gray-500 hover:text-gray-800'
             }`}
           >
-            <Icon size={15} className="hidden sm:block" />
+            <Icon size={15} className="shrink-0" strokeWidth={tab === id ? 2.5 : 2} />
             {label}
           </button>
         ))}

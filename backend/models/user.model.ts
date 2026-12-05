@@ -14,6 +14,8 @@ export const PUSH_CATEGORIES = [
   'groupMessages',
   'groupNotes',
   'groupRequests',
+  // Asistana söylenen sınavın bir gün önceki hatırlatması (bkz. examReminder.model.ts)
+  'reminders',
 ] as const;
 export type PushCategory = (typeof PUSH_CATEGORIES)[number];
 export const GROUP_PUSH_CATEGORIES: readonly PushCategory[] = ['groupMessages', 'groupNotes', 'groupRequests'];

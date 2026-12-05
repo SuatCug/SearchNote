@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Bell, CheckCheck, Heart, MessageCircle, UserPlus, Users, type LucideIcon } from 'lucide-react';
+import { Bell, Bot, CalendarClock, CheckCheck, Heart, MessageCircle, UserPlus, Users, type LucideIcon } from 'lucide-react';
 import UserAvatar from '@/components/users/UserAvatar';
 import { NAV_BADGE, NAV_ITEM, NAV_LABEL } from './navStyles';
 import {
@@ -41,6 +41,17 @@ const NOTIFICATION_VIEW: Record<NotificationType, NotificationView> = {
   group_join: { icon: Users, color: 'bg-emerald-500', text: (n) => <>joined your group <b>{n.group?.name}</b></>, to: (n) => `/groups/${n.group?._id}?tab=members` },
   group_request: { icon: Users, color: 'bg-amber-500', text: (n) => <>wants to join <b>{n.group?.name}</b></>, to: (n) => `/groups/${n.group?._id}?tab=requests` },
   group_approved: { icon: Users, color: 'bg-emerald-500', text: (n) => <>approved your request to join <b>{n.group?.name}</b></>, to: (n) => `/groups/${n.group?._id}` },
+  // Asistanın sınav hatırlatması: kişi yerine asistan konuşur; tıklayınca "beraber çalışalım mı?" karşılaması açılır.
+  exam_reminder: {
+    icon: CalendarClock,
+    color: 'bg-amber-500',
+    text: (n) => (
+      <>
+        Your exam <b>{n.text}</b> is tomorrow{n.reminder?.time ? ` at ${n.reminder.time}` : ''}. Want to study together?
+      </>
+    ),
+    to: (n) => (n.reminder ? `/assistant?exam=${n.reminder._id}` : '/assistant'),
+  },
 };
 
 // Üst çubuktaki bildirim zili: okunmamış sayısı arka planda yenilenir, liste sadece panel açılınca çekilir.
@@ -127,14 +138,21 @@ export default function NotificationBell() {
                           }`}
                         >
                           <span className="relative shrink-0">
-                            <UserAvatar user={n.actor} size="md" />
+                            {n.type === 'exam_reminder' ? (
+                              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-navy-50 text-navy-600">
+                                <Bot size={20} />
+                              </span>
+                            ) : (
+                              <UserAvatar user={n.actor} size="md" />
+                            )}
                             <span className={`absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full text-white ring-2 ring-white ${view.color}`}>
                               <Icon size={11} strokeWidth={2.5} />
                             </span>
                           </span>
                           <span className="min-w-0 flex-1">
                             <span className="block text-sm leading-snug text-gray-700 line-clamp-2 break-words [&_b]:font-semibold [&_b]:text-gray-900">
-                              <b>{n.actor?.fullName}</b> {view.text(n)}
+                              {n.type === 'exam_reminder' ? <><b>Study assistant</b>: </> : <><b>{n.actor?.fullName}</b> </>}
+                              {view.text(n)}
                             </span>
                             <span className="mt-0.5 block text-xs text-gray-400">{timeAgo(n.createdAt)}</span>
                           </span>

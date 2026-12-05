@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 import { MessagesSquare } from 'lucide-react';
 import PageLayout from '@/components/layout/PageLayout';
@@ -7,30 +7,10 @@ import ChatPanel from '@/components/messages/ChatPanel';
 import { useGetConversationsQuery } from '@/services/messagesApi';
 import { useFallbackPolling } from '@/lib/socket';
 import { DESKTOP_QUERY, useMediaQuery } from '@/hooks/useMediaQuery';
+import { useVisualViewport } from '@/hooks/useVisualViewport';
 
 // Konuşma listesi Socket.io olaylarıyla anında yenilenir; bağlantı yoksa bu aralıkla yoklanır.
 const LIST_POLL_INTERVAL_MS = 10000;
-
-// Telefonda sohbet ekranın görünen kısmına (klavye açıkken klavyenin üstüne) oturur.
-// Klavye açılınca bazı tarayıcılar sayfayı değil sadece görünen alanı küçültür; visualViewport bunu verir.
-function useVisualViewport(active: boolean) {
-  const [box, setBox] = useState<{ height: number; top: number } | null>(null);
-
-  useEffect(() => {
-    const vv = window.visualViewport;
-    if (!active || !vv) return undefined;
-    const update = () => setBox({ height: vv.height, top: vv.offsetTop });
-    update();
-    vv.addEventListener('resize', update);
-    vv.addEventListener('scroll', update);
-    return () => {
-      vv.removeEventListener('resize', update);
-      vv.removeEventListener('scroll', update);
-    };
-  }, [active]);
-
-  return active ? box : null;
-}
 
 // /messages: büyük ekranda solda konuşmalar, sağda sohbet (tek kart).
 // Telefonda liste sayfanın kendisidir; konuşma açılınca sohbet tam ekran açılır (üst bar ve alt sekmeler gizlenir).

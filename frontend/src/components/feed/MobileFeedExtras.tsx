@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAppSelector } from '@/app/hooks';
-import { Bookmark, Compass, FileText, Users } from 'lucide-react';
+import { Bookmark, Bot, Compass, FileSearch, FileText, ListChecks, Network, Users, Zap } from 'lucide-react';
 import UserAvatar from '@/components/users/UserAvatar';
 import FollowButton from '@/components/users/FollowButton';
 import PeopleModal from '@/components/users/PeopleModal';
@@ -43,6 +43,38 @@ export function MobileShortcuts() {
         </Link>
       ))}
     </nav>
+  );
+}
+
+// Telefonda (mobil uygulamadaki gibi) sol menüdeki "Learn with AI" bölümü: dört kısayol, ilki AI asistanı.
+const AI_ITEMS = [
+  { to: '/assistant', icon: Bot, label: 'Study assistant' },
+  { to: '/ask', icon: FileSearch, label: 'Search inside notes' },
+  { to: '/practice', icon: ListChecks, label: 'Quizzes & flashcards' },
+  { to: '/knowledge', icon: Network, label: 'Knowledge map' },
+];
+
+export function LearnWithAi() {
+  return (
+    <section aria-labelledby="learn-ai-title" className="card mt-4 p-3 lg:hidden">
+      <h2 id="learn-ai-title" className="flex items-center gap-1.5 px-0.5 text-[11px] font-bold uppercase tracking-wider text-gray-400">
+        <Zap size={13} /> Learn with AI
+      </h2>
+      <div className="mt-2 grid grid-cols-4 gap-2">
+        {AI_ITEMS.map(({ to, icon: Icon, label }) => (
+          <Link
+            key={to}
+            to={to}
+            className="flex flex-col items-center gap-1.5 rounded-xl bg-navy-50 px-1 py-2 text-center text-xs font-semibold leading-tight text-navy-800 active:opacity-75"
+          >
+            <span className="flex h-[34px] w-[34px] items-center justify-center rounded-full bg-white text-navy-600">
+              <Icon size={18} />
+            </span>
+            {label}
+          </Link>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -102,7 +134,7 @@ export function CourseChips() {
   if (!courses.length) return null;
 
   return (
-    <div className="xl:hidden mt-4 -mx-4 px-4 sm:mx-0 sm:px-0 flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]">
+    <div className="hidden lg:flex xl:hidden mt-4 -mx-4 px-4 sm:mx-0 sm:px-0 flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]">
       {courses.map((c) => (
         <Link
           key={c.courseCode || c.courseName}

@@ -199,7 +199,21 @@ export type AssistantCard =
   // Asistanın sohbette yazdığı konu quizi (ör. "bubble sort"); nota bağlı değil, cevaplar bilgi haritasına kaydedilmez.
   | { type: 'quiz'; topic: string; questions: QuizQuestion[] }
   // summary: asistanın yazdığı özet; PDF /ai/summaries/:id/pdf adresinden.
-  | { type: 'summary'; summaryId: string; topic: string; fromNotes: boolean };
+  | { type: 'summary'; summaryId: string; topic: string; fromNotes: boolean }
+  // reminder: asistanın kurduğu sınav hatırlatıcısı (sınavdan bir gün önce bildirim).
+  | { type: 'reminder'; reminder: ExamReminder };
+
+// Sınav hatırlatıcısı. examDate: İstanbul takvimiyle 'YYYY-MM-DD'; remindAt null = sınav yarın, ayrıca hatırlatma yok.
+export interface ExamReminder {
+  _id: ID;
+  title: string;
+  course: string | null;
+  examDate: string;
+  time: string | null;
+  remindAt: ISODate | null;
+  status: 'pending' | 'sent' | 'cancelled';
+  noteId?: ID | null;
+}
 
 export interface AssistantMessage {
   _id: ID;
@@ -529,7 +543,7 @@ export interface ConversationDetail {
 
 // --- Bildirimler ---
 
-export type NotificationType = 'like' | 'comment' | 'follow' | 'group_join' | 'group_request' | 'group_approved';
+export type NotificationType = 'like' | 'comment' | 'follow' | 'group_join' | 'group_request' | 'group_approved' | 'exam_reminder';
 
 export interface AppNotification {
   _id: ID;
@@ -537,6 +551,8 @@ export interface AppNotification {
   actor: UserCard;
   note?: { _id: ID; title: string } | null;
   group?: { _id: ID; name: string } | null;
+  // exam_reminder: text = sınavın adı; actor öğrencinin kendisidir.
+  reminder?: { _id: ID; examDate: string; time: string | null; status: ExamReminder['status'] } | null;
   text?: string;
   read: boolean;
   createdAt: ISODate;

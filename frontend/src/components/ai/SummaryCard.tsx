@@ -99,7 +99,8 @@ export default function SummaryCard({
     setError('');
     setBusy(kind);
     try {
-      const noteId = savedNote?._id ?? (await save(summaryId).unwrap()).data?.note._id;
+      // Her seferinde sunucuya sorulur (kayıtlıysa aynı notu döner; eski bozuk kaydı onarır).
+      const noteId = (await save(summaryId).unwrap()).data?.note._id;
       if (!noteId) throw new Error('Could not save the summary.');
       await waitUntilReady(noteId, token);
       onStudy({ noteId, kind });

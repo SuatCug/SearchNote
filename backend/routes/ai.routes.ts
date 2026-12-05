@@ -4,6 +4,7 @@ import * as aiController from '../controllers/ai.controller.ts';
 import * as agentController from '../controllers/agent.controller.ts';
 import { downloadSummaryPdf, saveSummary } from '../controllers/summary.controller.ts';
 import { createStudyFile } from '../controllers/note.controller.ts';
+import * as reminderController from '../controllers/examReminder.controller.ts';
 import { uploadNoteFile } from '../middlewares/upload.middleware.ts';
 import authenticate from '../middlewares/auth.middleware.ts';
 import requireVerified from '../middlewares/verified.middleware.ts';
@@ -36,6 +37,10 @@ router.post(
   validate,
   agentController.sendMessage
 );
+// Asistanın kurduğu sınav hatırlatıcıları (bir gün önce bildirim).
+router.get('/reminders', verifiedOnly, reminderController.listReminders);
+router.get('/reminders/:id', idParamRules, validate, verifiedOnly, reminderController.getReminder);
+router.delete('/reminders/:id', idParamRules, validate, verifiedOnly, reminderController.cancelReminder);
 // Asistanın özetleri (create_summary): PDF (?inline=1 tarayıcıda açmak için) ve çalışma dosyalarına kaydetme.
 router.get('/summaries/:id/pdf', idParamRules, query('inline').optional().isIn(['1']), validate, verifiedOnly, downloadSummaryPdf);
 router.post('/summaries/:id/save', idParamRules, validate, verifiedOnly, saveSummary);

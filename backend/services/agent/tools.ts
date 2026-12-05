@@ -9,6 +9,7 @@ import { buildPracticeList, searchPracticeNotes } from '../practice.service.ts';
 import { FigureError, normalizeFigure, type FigureSpec } from './figure.ts';
 import { SummaryInputError, normalizeSummary, type SummarySource } from './summary.ts';
 import { Summary } from '../../models/index.ts';
+import { ReminderInputError, cancelReminder, createReminder, dayLabel, listUpcomingReminders, toReminderJSON, type ReminderJSON } from '../examReminder.service.ts';
 
 // AI asistanının araçları. Hepsi sadece okur ya da hazırlık yapar: veri silmez, paylaşmaz, düzenlemez.
 // Güvenlik: araçlar her zaman oturumdaki kullanıcı (ctx.userId) adına çalışır. Model bir not kimliği
@@ -35,7 +36,9 @@ export type AgentCard =
   // quiz: asistanın kendi yazdığı konu quizi (nota bağlı değil; cevaplar bilgi haritasına kaydedilmez).
   | { type: 'quiz'; topic: string; questions: ChatQuizQuestion[] }
   // summary: asistanın yazdığı konu özeti (Summary kaydı; PDF olarak indirilir, çalışma dosyalarına kaydedilebilir).
-  | { type: 'summary'; summaryId: string; topic: string; fromNotes: boolean };
+  | { type: 'summary'; summaryId: string; topic: string; fromNotes: boolean }
+  // reminder: kurulan sınav hatırlatıcısı (bir gün önce bildirim; kartta iptal düğmesi).
+  | { type: 'reminder'; reminder: ReminderJSON };
 
 export interface ChatQuizQuestion {
   question: string;
@@ -50,6 +53,9 @@ export interface ChatQuizQuestion {
 // model cevapta [1], [2] diye atıf yapar, arayüz aynı numaralarla kaynak listesini gösterir.
 export interface ToolContext {
   userId: string;
+  // Mesajın sohbeti ve (varsa) asistanın açıldığı not: hatırlatıcıya bağlanır.
+  chatId?: string;
+  noteId?: string;
   sources: AgentSource[];
   cards: AgentCard[];
   emit: (event: AgentEvent) => void;
@@ -265,6 +271,41 @@ export const TOOLS: Anthropic.Tool[] = [
       'Use it to pick up where they left off or to suggest what to practice.',
     input_schema: { type: 'object', properties: {}, additionalProperties: false },
   },
+  {
+    name: 'set_exam_reminder',
+    description:
+      'Save an upcoming exam the student tells you about. The app then sends them a notification the morning before the exam (10:00, Turkey time) ' +
+      'asking if they want to study together, which opens a new chat with you. Convert relative days ("Wednesday", "next Friday", "tomorrow", "15 Ocak") into a date using the date of today given with the message; ' +
+      '"Wednesday" means the next coming Wednesday (not today). If the date is truly unclear, ask before calling. Setting the same exam again updates it. ' +
+      'A card with the exam, the reminder time and a cancel button is shown under your answer.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'Short exam name in the words of the student, e.g. "CENG213 midterm", "Calculus 2 final", "Tarih sınavı" (2-100 characters).' },
+        date: { type: 'string', description: 'Exam day as YYYY-MM-DD.' },
+        time: { type: 'string', description: 'Optional. Exam time as HH:MM (24-hour), only if the student said it.' },
+        course: { type: 'string', description: 'Optional. Course code or name if known.' },
+        note_id: { type: 'string', description: 'Optional. A note the student will study for this exam (e.g. the open note).' },
+      },
+      required: ['title', 'date'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'list_exam_reminders',
+    description: 'List the upcoming exams of the student saved with set_exam_reminder (date, time, whether the reminder was sent). Use it when they ask about their exams or want to change or cancel one.',
+    input_schema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'cancel_exam_reminder',
+    description: 'Cancel a saved exam reminder (get its id from list_exam_reminders), e.g. when the exam was moved or cancelled. To move an exam, cancel the old one and set the new date.',
+    input_schema: {
+      type: 'object',
+      properties: { reminder_id: { type: 'string' } },
+      required: ['reminder_id'],
+      additionalProperties: false,
+    },
+  },
 ];
 
 // Arayüzde gösterilen adım etiketleri.
@@ -279,6 +320,9 @@ export const STEP_LABELS: Record<string, string> = {
   create_topic_quiz: 'Writing quiz questions',
   create_summary: 'Writing a summary',
   read_note: 'Reading the note',
+  set_exam_reminder: 'Setting a reminder',
+  list_exam_reminders: 'Checking your exams',
+  cancel_exam_reminder: 'Cancelling the reminder',
 };
 
 // ---------- Girdi doğrulama ----------
@@ -623,6 +667,55 @@ const getPracticeList = async (_input: Record<string, unknown>, ctx: ToolContext
   };
 };
 
+// ---------- Sınav hatırlatıcıları ----------
+
+const reminderForModel = (r: ReminderJSON) => ({
+  reminder_id: r._id,
+  title: r.title,
+  course: r.course,
+  exam_day: `${dayLabel(new Date(`${r.examDate}T12:00:00+03:00`))} (${r.examDate})`,
+  time: r.time,
+  reminder: r.status === 'sent' ? 'already sent' : r.remindAt ? `will be sent ${dayLabel(new Date(r.remindAt))} at 10:00` : 'none (the exam is tomorrow)',
+});
+
+const setExamReminder = async (input: Record<string, unknown>, ctx: ToolContext) => {
+  const title = str(input, 'title', { min: 2, max: 100 })!;
+  const date = str(input, 'date', { max: 10 })!;
+  const time = str(input, 'time', { max: 5, optional: true });
+  const course = str(input, 'course', { max: 80, optional: true });
+  let noteId = noteIdOf(input, true) ?? ctx.noteId;
+  // Not bağlantısı isteğe bağlıdır: öğrencinin göremediği bir notsa bağlanmaz.
+  if (noteId) {
+    try {
+      await loadVisibleNote(noteId, ctx.userId);
+    } catch {
+      noteId = undefined;
+    }
+  }
+  const { reminder, updated } = await createReminder({ userId: ctx.userId, title, date, time, course, noteId, chatId: ctx.chatId });
+  const json = toReminderJSON(reminder);
+  ctx.cards.push({ type: 'reminder', reminder: json });
+  ctx.emit({ type: 'card', card: { type: 'reminder', reminder: json } });
+  return {
+    ok: true,
+    ...(updated && { updated_existing: true }),
+    ...reminderForModel(json),
+    shown: 'A reminder card with the exam day, when the reminder goes out and a Cancel button is shown under your answer. Confirm it in one short sentence (day and reminder time); you may offer to start studying now.',
+  };
+};
+
+const listExamReminders = async (_input: Record<string, unknown>, ctx: ToolContext) => {
+  const items = await listUpcomingReminders(ctx.userId);
+  return { exams: items.map((r) => reminderForModel(toReminderJSON(r))) };
+};
+
+const cancelExamReminder = async (input: Record<string, unknown>, ctx: ToolContext) => {
+  const id = str(input, 'reminder_id', { max: 40 })!;
+  const cancelled = await cancelReminder(ctx.userId, id);
+  if (!cancelled) throw new ToolInputError('No active reminder with this id. Call list_exam_reminders to get the ids.');
+  return { ok: true, cancelled: cancelled.title };
+};
+
 const HANDLERS: Record<string, (input: Record<string, unknown>, ctx: ToolContext) => Promise<unknown>> = {
   search_notes: searchNotes,
   find_notes: findNotes,
@@ -634,6 +727,9 @@ const HANDLERS: Record<string, (input: Record<string, unknown>, ctx: ToolContext
   create_topic_quiz: createTopicQuiz,
   create_summary: createSummary,
   read_note: readNote,
+  set_exam_reminder: setExamReminder,
+  list_exam_reminders: listExamReminders,
+  cancel_exam_reminder: cancelExamReminder,
 };
 
 // Aracı çalıştırır ve modele gidecek tool_result içeriğini döner. Hatalar modele is_error olarak bildirilir
@@ -649,7 +745,7 @@ export const runTool = async (
   try {
     return { content: JSON.stringify(await handler(args, ctx)), isError: false };
   } catch (error) {
-    if (error instanceof ToolInputError) return { content: error.message, isError: true };
+    if (error instanceof ToolInputError || error instanceof ReminderInputError) return { content: error.message, isError: true };
     if (error instanceof ApiError && error.statusCode < 500) return { content: error.message, isError: true };
     console.error(`Agent tool ${name} failed:`, (error as Error).message);
     return { content: 'This tool failed because of a server error. Do not retry it; tell the student it is unavailable right now.', isError: true };

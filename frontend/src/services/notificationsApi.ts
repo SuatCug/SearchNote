@@ -9,11 +9,12 @@ export const notificationsApi = baseApi.injectEndpoints({
       ApiResponse<Paginated<AppNotification> & { unreadCount: number }>,
       { page?: number; limit?: number } | void
     >({
-      query: (params) => ({ url: '/notifications', params: params ?? undefined }),
+      // include=reminders: sınav hatırlatmaları da gelsin (sunucu bu türü sadece isteyen istemcilere gönderir).
+      query: (params) => ({ url: '/notifications', params: { ...(params ?? {}), include: 'reminders' } }),
       providesTags: ['Notifications'],
     }),
     getNotificationCount: builder.query<CountResponse, void>({
-      query: () => '/notifications/unread-count',
+      query: () => ({ url: '/notifications/unread-count', params: { include: 'reminders' } }),
       providesTags: ['Notifications'],
     }),
     // İkisi de iyimser: rozet ve liste sunucuyu beklemeden okundu olur, hata olursa geri alınır.

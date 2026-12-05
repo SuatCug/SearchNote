@@ -11,6 +11,7 @@ import initSocket from './sockets/index.ts';
 import { notFound, errorHandler } from './middlewares/error.middleware.ts';
 import { dropLegacyUniversityData } from './services/university.service.ts';
 import { resumePendingIndexing } from './services/noteIndex.service.ts';
+import { startReminderScheduler } from './services/examReminder.service.ts';
 
 const app = express();
 // Render önünde tek bir proxy var: req.ip gerçek ziyaretçi adresi olsun (IP bazlı istek sınırları için şart;
@@ -57,4 +58,6 @@ connectDB().then(() => {
   void dropLegacyUniversityData();
   // Not içeriği araması: henüz indekslenmemiş / yarıda kalmış notlar arka planda işlenir.
   resumePendingIndexing().catch((e) => console.error('Indexing resume error:', (e as Error).message));
+  // Sınav hatırlatmaları: sınavdan bir gün önceki bildirimler (dakikada bir kontrol).
+  startReminderScheduler();
 });

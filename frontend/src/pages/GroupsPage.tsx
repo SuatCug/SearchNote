@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAppSelector } from '@/app/hooks';
-import { Compass, Inbox, Loader2, MapPin, Plus, Search, SlidersHorizontal, Star, UserRound, Users, type LucideIcon } from 'lucide-react';
+import { Compass, Inbox, Loader2, MapPin, Plus, Search, SlidersHorizontal, SquarePlus, Star, UserRound, Users, type LucideIcon } from 'lucide-react';
 import PageLayout from '@/components/layout/PageLayout';
 import GroupGrid from '@/components/groups/GroupGrid';
 import GroupActivityRow from '@/components/groups/GroupActivityRow';
@@ -74,15 +74,26 @@ export default function GroupsPage() {
 
   return (
     <PageLayout>
-      <div ref={headerRef} className="flex scroll-mt-24 flex-wrap items-end justify-between gap-4 mb-5">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Groups</h1>
-          <p className="text-sm text-gray-500 mt-1">Study groups have a chat and shared notes for one course or project.</p>
+      <div ref={headerRef} className="mb-5 flex scroll-mt-24 flex-wrap items-end justify-between gap-x-4 gap-y-1 sm:gap-4">
+        {/* Telefon: mobil uygulamadaki gibi büyük başlık + sağda arama ve grup oluşturma ikonları */}
+        <div className="flex w-full items-center sm:w-auto sm:block">
+          <h1 className="text-2xl font-extrabold text-gray-900 sm:font-bold">Groups</h1>
+          <p className="mt-1 hidden text-sm text-gray-500 sm:block">Study groups have a chat and shared notes for one course or project.</p>
+          {token && (
+            <div className="ml-auto -mr-2 flex sm:hidden">
+              <button type="button" onClick={() => exploreWith()} aria-label="Search groups" className="rounded-full p-2 text-gray-900 active:bg-gray-200">
+                <Search size={22} />
+              </button>
+              <Link to="/groups/new" aria-label="Create a group" className="rounded-full p-2 text-gray-900 active:bg-gray-200">
+                <SquarePlus size={22} />
+              </Link>
+            </div>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
           {token && (
-            <div className="flex w-full rounded-xl bg-gray-200/80 p-1 sm:inline-flex sm:w-auto" role="tablist">
+            <div className="flex w-full border-b border-gray-200 sm:inline-flex sm:w-auto sm:rounded-xl sm:border-0 sm:bg-gray-200/80 sm:p-1" role="tablist">
               <TabButton active={tab === 'mine'} onClick={() => setTab('mine')} icon={UserRound}>
                 My Groups
               </TabButton>
@@ -95,7 +106,7 @@ export default function GroupsPage() {
             </div>
           )}
           {token && (
-            <Link to="/groups/new" className="btn-primary">
+            <Link to="/groups/new" className="btn-primary hidden sm:inline-flex">
               <Plus size={16} /> Create Group
             </Link>
           )}
@@ -478,11 +489,11 @@ function TabButton({ active, onClick, icon: Icon, badge = 0, badgeTone = 'alert'
       role="tab"
       aria-selected={active}
       onClick={onClick}
-      className={`inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-sm font-semibold transition-colors sm:flex-none sm:px-3.5 ${
-        active ? 'bg-white text-navy-700 shadow-sm' : 'text-gray-500 hover:text-gray-800'
+      className={`-mb-px inline-flex h-[42px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap border-b-2 px-1 text-[15px] font-bold transition-colors sm:mb-0 sm:h-auto sm:flex-none sm:rounded-lg sm:border-b-0 sm:px-3.5 sm:py-1.5 sm:text-sm sm:font-semibold ${
+        active ? 'border-navy-900 text-navy-900 sm:bg-white sm:text-navy-700 sm:shadow-sm' : 'border-transparent text-gray-500 hover:text-gray-800'
       }`}
     >
-      <Icon size={15} className="hidden min-[360px]:block" />
+      <Icon size={15} className="hidden sm:block" />
       {children}
       {badge > 0 && (
         <span className={`rounded-full px-1.5 py-px text-[11px] ${badgeTone === 'alert' ? 'bg-rose-500 text-white' : 'bg-gray-300 text-gray-700'}`}>

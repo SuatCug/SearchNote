@@ -1,5 +1,5 @@
 import { baseApi } from './baseApi';
-import type { AiStatus, ApiResponse, AssistantChat, AssistantChatSummary, AskParams, AskResult, KnowledgeMap, PracticeNote, StudyKind, StudySet } from '@/types/api';
+import type { AiStatus, ApiResponse, ExamReminder, AssistantChat, AssistantChatSummary, AskParams, AskResult, KnowledgeMap, PracticeNote, StudyKind, StudySet } from '@/types/api';
 
 export const aiApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
@@ -75,6 +75,15 @@ export const aiApi = baseApi.injectEndpoints({
       query: (id) => ({ url: `/ai/agent/chats/${id}`, method: 'DELETE' }),
       invalidatesTags: ['AssistantChats'],
     }),
+    // Sınav hatırlatıcıları (asistan kurar). Tekil kayıt bildirimden açılan karşılama için.
+    getExamReminder: builder.query<ApiResponse<{ reminder: ExamReminder }>, string>({
+      query: (id) => `/ai/reminders/${id}`,
+      providesTags: ['ExamReminders'],
+    }),
+    cancelExamReminder: builder.mutation<ApiResponse<{ reminder: ExamReminder }>, string>({
+      query: (id) => ({ url: `/ai/reminders/${id}`, method: 'DELETE' }),
+      invalidatesTags: ['ExamReminders'],
+    }),
   }),
 });
 
@@ -82,6 +91,8 @@ export const {
   useGetAssistantChatsQuery,
   useGetAssistantChatQuery,
   useDeleteAssistantChatMutation,
+  useGetExamReminderQuery,
+  useCancelExamReminderMutation,
 } = aiApi;
 
 export const { useGetAiStatusQuery, useAskNotesQuery, useGetStudySetQuery, usePollStudySetQuery, useRecordQuizAnswerMutation, useGetKnowledgeMapQuery, useGetPracticeListQuery, useUploadStudyFileMutation, useSaveSummaryMutation } =

@@ -1,19 +1,21 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowRight, ArrowUp, Bot, Check, FileText, History, Layers, ListChecks, Loader2, Network, Plus, Square, Trash2, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ArrowUp, BellOff, Bot, CalendarClock, Check, FileText, Layers, List, ListChecks, Loader2, MessageCircle, Network, Plus, Square, SquarePen, Trash2, X } from 'lucide-react';
 import PageLayout from '@/components/layout/PageLayout';
 import Alert from '@/components/common/Alert';
+import { DESKTOP_QUERY, useMediaQuery } from '@/hooks/useMediaQuery';
+import { useVisualViewport } from '@/hooks/useVisualViewport';
 import StudyModal, { ChatQuizModal } from '@/components/notes/StudyModal';
 import FigureCard from '@/components/ai/FigureCard';
 import SummaryCard from '@/components/ai/SummaryCard';
 import { useDialog } from '@/components/common/DialogProvider';
 import { useAppDispatch, useAppSelector } from '@/app/hooks';
-import { aiApi, useDeleteAssistantChatMutation, useGetAiStatusQuery, useGetAssistantChatQuery, useGetAssistantChatsQuery } from '@/services/aiApi';
+import { aiApi, useCancelExamReminderMutation, useGetExamReminderQuery, useDeleteAssistantChatMutation, useGetAiStatusQuery, useGetAssistantChatQuery, useGetAssistantChatsQuery } from '@/services/aiApi';
 import { useGetNoteQuery } from '@/services/notesApi';
 import { AssistantRequestError, streamAssistantMessage } from '@/lib/assistantStream';
 import { getErrorMessage } from '@/lib/getErrorMessage';
 import { timeAgo } from '@/lib/format';
-import type { AssistantCard, AssistantMessage, AssistantSource, QuizQuestion, StudyKind } from '@/types/api';
+import type { AssistantCard, AssistantMessage, ExamReminder, AssistantSource, QuizQuestion, StudyKind } from '@/types/api';
 
 // Açılacak çalışma penceresi: nottan quiz / flashcard ya da asistanın sohbette yazdığı konu quizi.
 type StudyRequest = { noteId: string; kind: StudyKind; count?: number } | { topic: string; questions: QuizQuestion[] };
@@ -229,25 +231,54 @@ export default function AssistantPage() {
     }
   };
 
-  // Yeni içerik gelince, öğrenci zaten en alttaysa sayfa aşağı kayar (yukarıda okuyorsa kaydırılmaz).
-  const nearBottom = useRef(true);
+  // Telefonda (lg altı) asistan, mobil uygulamadaki gibi tam ekran sohbettir: üstte kendi başlığı, ortada
+  // kayan mesajlar, altta (klavye açıkken klavyenin üstünde) yazma kutusu. Site üst çubuğu ve alt sekmeler gizlenir.
+  const isDesktop = useMediaQuery(DESKTOP_QUERY);
+  const viewport = useVisualViewport(!isDesktop);
   useEffect(() => {
+    if (isDesktop) return undefined;
+    document.documentElement.classList.add('chat-open');
+    return () => document.documentElement.classList.remove('chat-open');
+  }, [isDesktop]);
+
+  // Yeni içerik gelince, öğrenci zaten en alttaysa aşağı kaydırılır (yukarıda okuyorsa kaydırılmaz).
+  // Büyük ekranda sayfa, telefonda mesaj alanı kayar.
+  const nearBottom = useRef(true);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = scrollRef.current;
     const onScroll = () => {
-      nearBottom.current = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 160;
+      nearBottom.current =
+        isDesktop || !box
+          ? window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 160
+          : box.clientHeight + box.scrollTop >= box.scrollHeight - 160;
     };
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, []);
+    const target = isDesktop || !box ? window : box;
+    target.addEventListener('scroll', onScroll, { passive: true });
+    return () => target.removeEventListener('scroll', onScroll);
+  }, [isDesktop]);
   const endRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (nearBottom.current) endRef.current?.scrollIntoView({ block: 'end' });
-  }, [thread.messages.length, live?.text, live?.steps.length, live?.cards.length]);
+  }, [thread.messages.length, live?.text, live?.steps.length, live?.cards.length, viewport?.height]);
+
+  // Telefondaki geri düğmesi: uygulama içinden gelindiyse önceki sayfaya, doğrudan açıldıysa ana sayfaya.
+  const goBack = () => {
+    if ((window.history.state as { idx?: number } | null)?.idx) navigate(-1);
+    else navigate('/');
+  };
 
   const [study, setStudy] = useState<StudyRequest | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
 
   const loadingChat = !!chatId && thread.id !== chatId && !chatQuery.isError;
   const empty = !chatId && !thread.messages.length && !live;
+
+  // ?exam=<id>: sınav hatırlatma bildiriminden gelindi. Boş sohbette "Sınavına bir gün kaldı, beraber çalışalım mı?"
+  // karşılaması ve hazır seçenekler görünür; seçilen istek sınavın notuyla (varsa) gönderilir.
+  const examParam = chatId ? null : params.get('exam');
+  const examQuery = useGetExamReminderQuery(examParam ?? '', { skip: !examParam });
+  const examReminder = examParam ? examQuery.data?.data.reminder : undefined;
 
   const chatList = (
     <ChatList
@@ -268,26 +299,31 @@ export default function AssistantPage() {
           <div className="sticky top-24">{chatList}</div>
         </aside>
 
-        <div className="mx-auto flex min-h-[calc(100vh-12rem)] w-full max-w-3xl flex-col">
-          <header className="flex items-center gap-2">
+        <div
+          className="fixed inset-x-0 top-0 z-[58] flex h-dvh flex-col bg-gray-100 lg:static lg:z-auto lg:mx-auto lg:h-auto lg:min-h-[calc(100vh-12rem)] lg:w-full lg:max-w-3xl lg:bg-transparent"
+          style={!isDesktop && viewport ? { height: viewport.height, top: viewport.top } : undefined}
+        >
+          {/* Telefon başlığı (mobil uygulamadaki gibi): geri, başlık, sohbetler, yeni sohbet */}
+          <header className="box-content flex h-14 shrink-0 items-center gap-1 bg-white px-1.5 pt-[env(safe-area-inset-top)] lg:hidden">
+            <button type="button" onClick={goBack} aria-label="Back" className="rounded-full p-2 text-navy-700 active:bg-gray-100">
+              <ArrowLeft size={24} />
+            </button>
+            <h1 className="ml-1 min-w-0 flex-1 truncate text-[17px] font-semibold text-gray-900">Study assistant</h1>
+            <button type="button" onClick={newChat} aria-label="New chat" className="rounded-full p-2 text-navy-700 active:bg-gray-100">
+              <SquarePen size={20} />
+            </button>
+            <button type="button" onClick={() => setHistoryOpen(true)} aria-label="Your chats" className="mr-1 rounded-full p-2 text-navy-700 active:bg-gray-100">
+              <List size={22} />
+            </button>
+          </header>
+          <header className="hidden items-center gap-2 lg:flex">
             <h1 className="flex min-w-0 items-center gap-2 text-xl font-bold text-gray-900">
               <Bot size={22} className="shrink-0 text-navy-600" />
               <span className="truncate">{thread.title || 'Study assistant'}</span>
             </h1>
-            <div className="ml-auto flex shrink-0 gap-1 lg:hidden">
-              <button type="button" onClick={() => setHistoryOpen((o) => !o)} className="btn-secondary px-3 py-1.5 text-sm" aria-expanded={historyOpen}>
-                <History size={15} /> Chats
-              </button>
-              {!empty && (
-                <button type="button" onClick={newChat} className="btn-secondary px-3 py-1.5 text-sm">
-                  <Plus size={15} /> New
-                </button>
-              )}
-            </div>
           </header>
-          {historyOpen && <div className="card mt-3 p-3 lg:hidden">{chatList}</div>}
 
-          <div className="flex-1 py-5">
+          <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4 py-5 lg:overflow-visible lg:px-0">
             {chatQuery.isError && chatId ? (
               <Alert>{getErrorMessage(chatQuery.error)}</Alert>
             ) : loadingChat ? (
@@ -295,9 +331,13 @@ export default function AssistantPage() {
                 <Loader2 size={15} className="animate-spin" /> Loading chat…
               </p>
             ) : empty ? (
-              <Intro onPick={send} disabled={!aiEnabled} />
+              examReminder && examReminder.status !== 'cancelled' ? (
+                <ExamIntro reminder={examReminder} onPick={(text) => send(text, examReminder.noteId ?? noteContext)} disabled={!aiEnabled} />
+              ) : (
+                <Intro onPick={send} disabled={!aiEnabled} />
+              )
             ) : (
-              <ol className="space-y-6">
+              <ol className="space-y-4 lg:space-y-6">
                 {thread.messages.map((m) => (
                   <li key={m._id}>
                     {m.role === 'user' ? (
@@ -325,7 +365,7 @@ export default function AssistantPage() {
             <div ref={endRef} />
           </div>
 
-          <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 -mx-1 bg-gray-100/95 px-1 pb-3 pt-2 backdrop-blur md:bottom-0">
+          <div className="shrink-0 border-t border-gray-200 bg-gray-100 px-3 pb-[max(env(safe-area-inset-bottom),0.5rem)] pt-2 lg:sticky lg:bottom-0 lg:z-10 lg:-mx-1 lg:border-0 lg:bg-gray-100/95 lg:px-1 lg:pb-3 lg:backdrop-blur">
             {requestError && <Alert className="mb-2">{requestError}</Alert>}
             {!aiEnabled && <p className="mb-2 rounded-lg bg-white px-4 py-3 text-sm text-gray-600">AI features are turned off on this server.</p>}
             {noteContext && (
@@ -338,11 +378,31 @@ export default function AssistantPage() {
                 </button>
               </span>
             )}
-            <Composer value={input} onChange={setInput} onSend={() => send(input)} onStop={stop} streaming={streaming} disabled={!aiEnabled || loadingChat} />
+            <Composer
+              value={input}
+              onChange={setInput}
+              onSend={() =>
+                empty && examReminder && examReminder.status !== 'cancelled' && input.trim()
+                  ? send(examPrefix(examReminder) + input, examReminder.noteId ?? noteContext)
+                  : send(input)
+              } onStop={stop} streaming={streaming} disabled={!aiEnabled || loadingChat} />
             <p className="mt-1.5 text-center text-[11px] text-gray-400">The assistant can make mistakes. Check the cited pages.</p>
           </div>
         </div>
       </div>
+
+      {historyOpen && !isDesktop && (
+        <MobileChatList
+          activeId={chatId}
+          onClose={() => setHistoryOpen(false)}
+          onNew={() => {
+            setHistoryOpen(false);
+            newChat();
+          }}
+          onPick={() => setHistoryOpen(false)}
+          onDelete={removeChat}
+        />
+      )}
 
       {/* "Review with the assistant": pencere kapanır, değerlendirme isteği bu sohbete gönderilir (yeni sohbet açılmaz). */}
       {study &&
@@ -416,15 +476,142 @@ function ChatList({ activeId, onNew, onPick, onDelete }: { activeId?: string; on
   );
 }
 
+// Telefonda sohbet listesi: mobil uygulamadaki gibi tam ekran "Your chats" (yeni sohbet satırı + kart satırlar).
+function MobileChatList({
+  activeId,
+  onClose,
+  onNew,
+  onPick,
+  onDelete,
+}: {
+  activeId?: string;
+  onClose: () => void;
+  onNew: () => void;
+  onPick: () => void;
+  onDelete: (id: string) => void;
+}) {
+  const { data, isLoading } = useGetAssistantChatsQuery();
+  const chats = data?.data.chats ?? [];
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => e.key === 'Escape' && onClose();
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  return (
+    <div role="dialog" aria-modal="true" aria-label="Your chats" className="sheet-up fixed inset-0 z-[59] flex flex-col bg-gray-100 pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)]">
+      <div className="flex items-center justify-between px-4 py-3">
+        <h2 className="text-lg font-extrabold text-gray-900">Your chats</h2>
+        <button type="button" onClick={onClose} aria-label="Close" className="-mr-1 rounded-full p-1.5 text-gray-900 active:bg-gray-200">
+          <X size={24} />
+        </button>
+      </div>
+      <button type="button" onClick={onNew} className="mx-4 mb-2 flex items-center gap-2 rounded-xl bg-navy-50 p-3 text-[15px] font-bold text-navy-700 active:opacity-75">
+        <Plus size={18} /> New chat
+      </button>
+      {isLoading ? (
+        <div className="flex flex-1 items-center justify-center text-navy-600">
+          <Loader2 size={22} className="animate-spin" />
+        </div>
+      ) : !chats.length ? (
+        <div className="flex flex-1 flex-col items-center justify-center px-8 text-center">
+          <span className="flex h-14 w-14 items-center justify-center rounded-full bg-navy-50 text-navy-600">
+            <MessageCircle size={26} />
+          </span>
+          <p className="mt-3 font-semibold text-gray-900">No chats yet</p>
+          <p className="mt-1 text-sm text-gray-500">Your conversations with the assistant appear here.</p>
+        </div>
+      ) : (
+        <ul className="flex-1 space-y-2 overflow-y-auto overscroll-contain px-4 pb-6">
+          {chats.map((chat) => (
+            <li
+              key={chat._id}
+              className={`flex items-center gap-3 rounded-xl border bg-white p-3 ${chat._id === activeId ? 'border-navy-300' : 'border-gray-200'}`}
+            >
+              <Link to={`/assistant/${chat._id}`} onClick={onPick} className="min-w-0 flex-1">
+                <span className="block truncate text-[15px] font-semibold text-gray-900">{chat.title}</span>
+                <span className="mt-0.5 block text-xs text-gray-500">{new Date(chat.updatedAt).toLocaleDateString()}</span>
+              </Link>
+              <button type="button" onClick={() => onDelete(chat._id)} aria-label={`Delete chat: ${chat.title}`} className="rounded-full p-1.5 text-gray-400 active:bg-red-50 active:text-red-600">
+                <Trash2 size={17} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+// Bildirimden gelen öğrenciye asistanın ilk sözü. Seçenekler "(Exam reminder)" ile başlar: model bunun
+// hatırlatmadan geldiğini anlar (sistem talimatı); balonda bu ön ek gösterilmez (UserBubble).
+const examPrefix = (r: ExamReminder) => `(Exam reminder: ${r.title}, ${r.examDate}${r.time ? ` ${r.time}` : ''}) `;
+const EXAM_PREFIX_RE = /^\(Exam reminder[^)]*\)\s*/;
+
+function ExamIntro({ reminder, onPick, disabled }: { reminder: ExamReminder; onPick: (text: string) => void; disabled: boolean }) {
+  // Bildirim geç açılabilir: "yarın" yerine bugüne göre gerçek uzaklık yazılır.
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Istanbul' });
+  const days = Math.round((Date.parse(reminder.examDate) - Date.parse(today)) / 86_400_000);
+  const when = days === 1 ? 'is tomorrow' : days === 0 ? 'is today' : days > 1 ? `is in ${days} days` : 'has passed';
+  // Seçenek metinleri sınav adını ön ekten alır (ör. "(Exam reminder: CENG213 midterm, 2026-12-09) Quiz me…").
+  const options = [
+    { label: 'Quiz me on the main topics', text: 'Quiz me on the main topics of this exam.' },
+    { label: 'Summarize what I need to know', text: 'Make a short summary of the key topics for this exam.' },
+    { label: 'Plan my study day', text: 'Make a study plan for today, starting with my weak topics.' },
+    { label: 'Explain the hardest topics', text: 'Explain the topics students usually find hardest in this exam.' },
+  ];
+  return (
+    <div className="pt-4 lg:pt-8">
+      <div className="flex gap-3">
+        <span className="mt-0.5 hidden h-8 w-8 shrink-0 items-center justify-center rounded-full bg-navy-50 text-navy-600 lg:flex" aria-hidden="true">
+          <Bot size={17} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="inline-flex items-center gap-1.5 rounded-md bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-700">
+            <CalendarClock size={13} /> {examDayLabel(reminder.examDate)}
+            {reminder.time && ` · ${reminder.time}`}
+          </p>
+          <p className="mt-2 text-[15px] leading-relaxed text-gray-800">
+            Your exam <strong className="font-semibold">{reminder.title}</strong> {when}. {days >= 0 ? 'Want to study together? Pick a way to start, or ask me anything.' : 'Want to go over how it went?'}
+          </p>
+          <div className="mt-4 grid gap-2 lg:grid-cols-2">
+            {options.map((o) => (
+              <button
+                key={o.label}
+                type="button"
+                disabled={disabled}
+                onClick={() => onPick(examPrefix(reminder) + o.text)}
+                className="rounded-xl border border-gray-200 bg-white px-4 py-3 text-left text-sm text-gray-700 transition-colors hover:border-navy-300 hover:bg-navy-50 hover:text-navy-800 disabled:opacity-50"
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function Intro({ onPick, disabled }: { onPick: (text: string) => void; disabled: boolean }) {
   return (
-    <div className="pt-4 sm:pt-10">
-      <h2 className="text-2xl font-bold text-gray-900 sm:text-3xl">What do you want to study?</h2>
-      <p className="mt-2 text-gray-600">
+    <div className="pt-6 text-center lg:pt-10 lg:text-left">
+      {/* Telefon: mobil uygulamadaki giriş (ikon, başlık, kısa açıklama, alt alta örnekler) */}
+      <div className="lg:hidden">
+        <span className="mx-auto flex h-[52px] w-[52px] items-center justify-center rounded-full bg-navy-50 text-navy-600" aria-hidden="true">
+          <Bot size={26} />
+        </span>
+        <h2 className="mt-2 text-xl font-extrabold text-gray-900">Study assistant</h2>
+        <p className="mt-2 text-sm leading-5 text-gray-600">
+          Ask about your courses. The assistant searches your notes, sets up quizzes and flashcards, and looks at your knowledge map.
+        </p>
+      </div>
+      <h2 className="hidden text-3xl font-bold text-gray-900 lg:block">What do you want to study?</h2>
+      <p className="mt-2 hidden text-gray-600 lg:block">
         Ask about a topic, get a quiz or flashcards for a note, or find out which topics need more work. Answers come from the notes you can see,
         with the pages they’re based on.
       </p>
-      <div className="mt-6 grid gap-2 sm:grid-cols-2">
+      <div className="mt-5 grid gap-2 text-left lg:mt-6 lg:grid-cols-2">
         {EXAMPLES.map((example) => (
           <button
             key={example}
@@ -478,7 +665,7 @@ function Composer({
   };
 
   return (
-    <form onSubmit={submit} className="flex items-end gap-2 rounded-2xl border border-gray-300 bg-white p-2 shadow-sm focus-within:border-navy-400">
+    <form onSubmit={submit} className="flex items-end gap-2 rounded-2xl border border-gray-200 bg-white py-1.5 pl-2 pr-1.5 focus-within:border-navy-400 lg:border-gray-300 lg:p-2 lg:shadow-sm">
       <textarea
         ref={ref}
         rows={1}
@@ -487,12 +674,12 @@ function Composer({
         onKeyDown={onKeyDown}
         maxLength={MAX_MESSAGE}
         disabled={disabled}
-        placeholder="Ask the study assistant"
+        placeholder="Ask about your notes…"
         aria-label="Message the study assistant"
-        className="max-h-40 min-h-[40px] flex-1 resize-none border-0 bg-transparent px-2 py-2 text-[15px] focus:outline-none focus:ring-0"
+        className="max-h-[120px] min-h-[36px] flex-1 resize-none border-0 bg-transparent px-2 py-2 text-[15px] leading-5 focus:outline-none focus:ring-0 lg:max-h-40 lg:min-h-[40px]"
       />
       {streaming ? (
-        <button type="button" onClick={onStop} aria-label="Stop the answer" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gray-800 text-white hover:bg-gray-700">
+        <button type="button" onClick={onStop} aria-label="Stop the answer" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-navy-800 text-white hover:bg-navy-900 lg:h-10 lg:w-10 lg:bg-gray-800 lg:hover:bg-gray-700">
           <Square size={14} fill="currentColor" />
         </button>
       ) : (
@@ -500,7 +687,7 @@ function Composer({
           type="submit"
           disabled={disabled || !value.trim()}
           aria-label="Send"
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-navy-600 text-white hover:bg-navy-700 disabled:bg-gray-200 disabled:text-gray-400"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-navy-600 text-white hover:bg-navy-700 disabled:opacity-40 lg:h-10 lg:w-10 lg:disabled:bg-gray-200 lg:disabled:text-gray-400 lg:disabled:opacity-100"
         >
           <ArrowUp size={18} />
         </button>
@@ -509,10 +696,11 @@ function Composer({
   );
 }
 
-function UserBubble({ text }: { text: string }) {
+function UserBubble({ text: raw }: { text: string }) {
+  const text = raw.replace(EXAM_PREFIX_RE, '');
   return (
     <div className="flex justify-end">
-      <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-navy-600 px-4 py-2.5 text-[15px] text-white">{text}</p>
+      <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-[4px] bg-navy-600 px-3.5 py-2.5 text-[15px] leading-[21px] text-white lg:rounded-br-md lg:px-4 lg:leading-normal">{text}</p>
     </div>
   );
 }
@@ -543,12 +731,12 @@ function AssistantReply({
 
   return (
     <div className="flex gap-3">
-      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-navy-50 text-navy-600" aria-hidden="true">
+      <span className="mt-0.5 hidden h-8 w-8 shrink-0 items-center justify-center rounded-full bg-navy-50 text-navy-600 lg:flex" aria-hidden="true">
         <Bot size={17} />
       </span>
       <div className="min-w-0 flex-1">
         {steps.length > 0 && (
-          <ul className="mb-2 space-y-1">
+          <ul className={`mb-2 space-y-1.5 lg:space-y-1 ${text ? 'hidden lg:block' : ''}`}>
             {steps.map((step, i) => (
               <li key={i} className="flex items-center gap-1.5 text-sm text-gray-500">
                 {step.done ? <Check size={14} className="text-emerald-600" /> : <Loader2 size={14} className="animate-spin" />}
@@ -574,9 +762,18 @@ function AssistantReply({
             </div>
           ) : null
         )}
-        {cards.some((card) => card.type !== 'figure' && card.type !== 'summary') && (
-          <div className="mt-3 flex flex-wrap gap-2">
-            {cards.map((card, i) => (card.type === 'figure' || card.type === 'summary' ? null : <StudyCard key={i} card={card} onStudy={onStudy} />))}
+        {cards.map((card, i) =>
+          card.type === 'reminder' ? (
+            <div key={`r${i}`} className="mt-3">
+              <ReminderCard reminder={card.reminder} />
+            </div>
+          ) : null
+        )}
+        {cards.some((card) => card.type !== 'figure' && card.type !== 'summary' && card.type !== 'reminder') && (
+          <div className="mt-3 flex flex-col gap-2 lg:flex-row lg:flex-wrap">
+            {cards.map((card, i) =>
+              card.type === 'figure' || card.type === 'summary' || card.type === 'reminder' ? null : <StudyCard key={i} card={card} onStudy={onStudy} />
+            )}
           </div>
         )}
 
@@ -621,16 +818,77 @@ function AssistantReply({
   );
 }
 
+// "Sınavın Wednesday, Dec 9" gibi okunur gün (examDate İstanbul takvimiyle YYYY-MM-DD; öğle saatiyle kayma olmaz).
+const examDayLabel = (day: string) =>
+  new Date(`${day}T12:00:00+03:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'Europe/Istanbul' });
+const reminderTimeLabel = (iso: string) =>
+  new Date(iso).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Europe/Istanbul' });
+
+// Asistanın kurduğu sınav hatırlatıcısı: sınav günü, bildirimin ne zaman geleceği ve iptal düğmesi.
+function ReminderCard({ reminder }: { reminder: ExamReminder }) {
+  // Kart sohbetteki anlık kopyadır; güncel durum (iptal edildi mi) sunucudan okunur.
+  const { data } = useGetExamReminderQuery(reminder._id);
+  const [cancel, { isLoading: cancelling }] = useCancelExamReminderMutation();
+  const [error, setError] = useState('');
+  const current = data?.data.reminder ?? reminder;
+  const cancelled = current.status === 'cancelled';
+  const past = current.examDate < new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Istanbul' });
+
+  const onCancel = async () => {
+    setError('');
+    try {
+      await cancel(reminder._id).unwrap();
+    } catch (e) {
+      setError(getErrorMessage(e));
+    }
+  };
+
+  return (
+    <div className={`flex items-start gap-3 rounded-xl border bg-white px-3.5 py-3 text-sm ${cancelled ? 'border-gray-200' : 'border-amber-200'}`}>
+      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${cancelled ? 'bg-gray-100 text-gray-400' : 'bg-amber-50 text-amber-600'}`}>
+        {cancelled ? <BellOff size={18} /> : <CalendarClock size={18} />}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className={`font-semibold ${cancelled ? 'text-gray-500 line-through' : 'text-gray-900'}`}>{current.title}</p>
+        <p className="text-gray-600">
+          {examDayLabel(current.examDate)}
+          {current.time && ` · ${current.time}`}
+        </p>
+        <p className="mt-1 text-xs text-gray-500">
+          {cancelled
+            ? 'Reminder cancelled.'
+            : current.status === 'sent'
+              ? 'Reminder sent.'
+              : current.remindAt
+                ? `I’ll remind you ${reminderTimeLabel(current.remindAt)}.`
+                : 'Your exam is tomorrow, so there’s no separate reminder.'}
+        </p>
+        {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
+      </div>
+      {!cancelled && !past && (
+        <button
+          type="button"
+          onClick={onCancel}
+          disabled={cancelling}
+          className="shrink-0 rounded-lg px-2 py-1 text-xs font-semibold text-gray-500 hover:bg-gray-100 hover:text-gray-800"
+        >
+          Cancel
+        </button>
+      )}
+    </div>
+  );
+}
+
 const STUDY_LABELS = { 'note-quiz': 'Quiz from the note', quiz: 'Practice quiz', flashcards: 'Flashcards' } as const;
 
-function StudyCard({ card, onStudy }: { card: Exclude<AssistantCard, { type: 'figure' } | { type: 'summary' }>; onStudy: (study: StudyRequest) => void }) {
+function StudyCard({ card, onStudy }: { card: Exclude<AssistantCard, { type: 'figure' } | { type: 'summary' } | { type: 'reminder' }>; onStudy: (study: StudyRequest) => void }) {
   if (card.type === 'quiz') {
     // Asistanın yazdığı konu quizi: nota bağlı değil, pencere sohbetteki soruları açar.
     return (
       <button
         type="button"
         onClick={() => onStudy({ topic: card.topic, questions: card.questions })}
-        className="inline-flex max-w-full items-center gap-2.5 rounded-xl border border-navy-200 bg-white px-3.5 py-2.5 text-left text-sm hover:bg-navy-50"
+        className="flex w-full items-center gap-2.5 rounded-xl border border-navy-200 bg-white px-3 py-3 text-left text-sm hover:bg-navy-50 lg:inline-flex lg:w-auto lg:max-w-full lg:px-3.5 lg:py-2.5"
       >
         <ListChecks size={18} className="shrink-0 text-navy-600" />
         <span className="min-w-0">
@@ -642,7 +900,7 @@ function StudyCard({ card, onStudy }: { card: Exclude<AssistantCard, { type: 'fi
   }
   if (card.type === 'knowledge') {
     return (
-      <Link to="/knowledge" className="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3.5 py-2.5 text-sm font-semibold text-gray-800 hover:border-navy-300 hover:bg-navy-50">
+      <Link to="/knowledge" className="flex w-full items-center gap-2 rounded-xl border border-navy-200 bg-white px-3 py-3 text-sm font-semibold text-navy-800 hover:bg-navy-50 lg:inline-flex lg:w-auto lg:border-gray-200 lg:px-3.5 lg:py-2.5 lg:text-gray-800 lg:hover:border-navy-300">
         <Network size={16} className="text-navy-600" /> Open your knowledge map <ArrowRight size={14} />
       </Link>
     );
@@ -651,11 +909,11 @@ function StudyCard({ card, onStudy }: { card: Exclude<AssistantCard, { type: 'fi
   // Sorular hangi nottan: başlık + yükleyen ("Your note" / "by …") ve notu açan bağlantı.
   const owner = card.noteAuthor === 'You' ? 'Your note' : card.noteAuthor ? `by ${card.noteAuthor}` : '';
   return (
-    <div className="inline-flex max-w-full items-stretch overflow-hidden rounded-xl border border-navy-200 bg-white text-sm">
+    <div className="flex w-full items-stretch overflow-hidden rounded-xl border border-navy-200 bg-white text-sm lg:inline-flex lg:w-auto lg:max-w-full">
       <button
         type="button"
         onClick={() => onStudy({ noteId: card.noteId, kind: card.studyKind, count: card.count })}
-        className="flex min-w-0 items-center gap-2.5 px-3.5 py-2.5 text-left hover:bg-navy-50"
+        className="flex min-w-0 flex-1 items-center gap-2.5 px-3 py-3 text-left hover:bg-navy-50 lg:flex-initial lg:px-3.5 lg:py-2.5"
       >
         <Icon size={18} className="shrink-0 text-navy-600" />
         <span className="min-w-0">
