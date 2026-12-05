@@ -445,6 +445,19 @@ const getSavedNotes = asyncHandler<AuthedRequest>(async (req, res) => {
   res.json({ success: true, data });
 });
 
+// Profildeki "Only me" sekmesi: kullanıcının kendi özel çalışma dosyaları (yüklediği dosyalar ve asistanın
+// kaydedilen özetleri). Başka hiçbir listede çıkmazlar.
+const getPrivateNotes = asyncHandler<AuthedRequest>(async (req, res) => {
+  const data = await listNotes({
+    match: { author: new mongoose.Types.ObjectId(req.user.id), visibility: 'private' },
+    includeGroupNotes: true,
+    sort: 'newest',
+    ...parsePagination(req.query),
+    viewerId: req.user.id,
+  });
+  res.json({ success: true, data });
+});
+
 // Akıştaki "Popular courses" etiketleri: ders kodu (yoksa ders adı) bazında not sayısı + beğeniye göre sıralanır.
 const getTrendingCourses = asyncHandler(async (_req, res) => {
   const courses = await trendingCoursesCache('all', () =>
@@ -474,6 +487,7 @@ export {
   searchNotes,
   getFeed,
   getSavedNotes,
+  getPrivateNotes,
   getTrendingCourses,
   saveNote,
   unsaveNote,

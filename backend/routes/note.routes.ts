@@ -29,6 +29,7 @@ router.get('/', listNotesRules, validate, optionalAuth, guestBrowseLimit, noteCo
 router.get('/filters', optionalAuth, guestBrowseLimit, noteController.getFilterOptions);
 router.get('/feed', authenticate, noteController.getFeed);
 router.get('/saved', authenticate, noteController.getSavedNotes);
+router.get('/private', authenticate, noteController.getPrivateNotes);
 router.get('/trending-courses', optionalAuth, guestBrowseLimit, noteController.getTrendingCourses);
 router.get('/:id', idParamRules, validate, optionalAuth, noteController.getNote);
 

@@ -43,7 +43,7 @@ import {
   useGetUserNotesQuery,
   type ConnectionType,
 } from '@/services/usersApi';
-import { useGetSavedNotesQuery } from '@/services/notesApi';
+import { useGetPrivateNotesQuery, useGetSavedNotesQuery } from '@/services/notesApi';
 import { useGetMyGroupActivityQuery, useGetUserGroupsQuery } from '@/services/groupsApi';
 import { FILE_TYPES, SITE_URL } from '@/lib/constants';
 import { DESKTOP_QUERY, useMediaQuery } from '@/hooks/useMediaQuery';
@@ -57,7 +57,7 @@ import type { NoteCard, ProfileData, UserCourse } from '@/types/api';
 // (All / Notes, kendi profilimde Saved / Groups) ve not kartı ızgarası. "All" = "At a glance" kartı + son notlar.
 // Sekme, sıralama, ders filtresi ve sayfa adreste tutulur. /users/:id/followers | following | mutual adresinde
 // profilin üstünde Instagram'daki gibi kişi listesi penceresi açılır (list).
-type ProfileTab = 'all' | 'notes' | 'saved' | 'groups';
+type ProfileTab = 'all' | 'notes' | 'saved' | 'private' | 'groups';
 
 const SORTS = [
   { key: 'newest', label: 'Newest' },
@@ -95,7 +95,7 @@ export default function ProfilePage({ list }: { list?: ConnectionType }) {
   const isMe = data?.data?.isMe ?? false;
   const requested = searchParams.get('tab');
   const tab: ProfileTab =
-    requested === 'notes' || requested === 'groups' || (isMe && requested === 'saved') ? requested : 'all';
+    requested === 'notes' || requested === 'groups' || (isMe && (requested === 'saved' || requested === 'private')) ? requested : 'all';
   // Aşağıdayken sekme değişirse notların / sekmenin başı en üste gelir (kısa sekmede sayfa dibine sıkışmasın).
   useKeepInViewOnChange(tab, contentRef);
 
@@ -115,6 +115,8 @@ export default function ProfilePage({ list }: { list?: ConnectionType }) {
     { key: 'notes', label: 'Notes' },
     // Kaydedilenler sadece kişinin kendisine; gruplar herkese açık (özel gruplar dahil)
     ...(isMe ? [{ key: 'saved' as const, label: 'Saved' }] : []),
+    // Kendi özel çalışma dosyalarım: yüklediğim dosyalar ve asistanın kaydedilen özetleri (sadece bana görünür).
+    ...(isMe ? [{ key: 'private' as const, label: 'Only me' }] : []),
     { key: 'groups', label: 'Groups' },
   ];
   // Varsayılan sekme (All) adreste yazılmaz.
@@ -203,6 +205,7 @@ export default function ProfilePage({ list }: { list?: ConnectionType }) {
             )}
             {tab === 'notes' && <NotesTab userId={user.id} isMe={isMe} total={data.data.stats.notesCount} />}
             {tab === 'saved' && <SavedTab />}
+            {tab === 'private' && <PrivateTab />}
             {tab === 'groups' && (isMe ? <GroupsTab /> : <UserGroupsTab userId={user.id} name={user.fullName} />)}
           </div>
         </div>
@@ -1027,6 +1030,30 @@ function SavedTab() {
         empty={<EmptyState icon={FileText} title="No saved notes" text="Tap the bookmark icon on any note to keep it here for later." />}
       />
       <Pagination pagination={saved.data?.data?.pagination} onPageChange={setPage} />
+    </>
+  );
+}
+
+function PrivateTab() {
+  const [page, setPage] = useState(1);
+  const files = useGetPrivateNotesQuery({ page, limit: PAGE_SIZE });
+  return (
+    <>
+      <p className="mb-3 flex items-center gap-1.5 text-sm text-gray-500">
+        <Lock size={14} /> Only you can see these: your study files and the summaries you saved from the AI assistant.
+      </p>
+      <NoteCards
+        notes={files.data?.data?.items}
+        isLoading={files.isLoading}
+        empty={
+          <EmptyState
+            icon={Lock}
+            title="Nothing here yet"
+            text="Summaries you save from the AI assistant and files you upload on Quizzes & flashcards will show up here."
+          />
+        }
+      />
+      <Pagination pagination={files.data?.data?.pagination} onPageChange={setPage} />
     </>
   );
 }

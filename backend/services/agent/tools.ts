@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 import type Anthropic from '@anthropic-ai/sdk';
 import ApiError from '../../utils/apiError.ts';
-import { Note, User } from '../../models/index.ts';
+import { Note, NoteChunk, User } from '../../models/index.ts';
 import { assertNoteVisible } from '../note.service.ts';
 import { searchNotesContent, type ContentHit } from '../noteIndex.service.ts';
 import { buildKnowledgeMap } from '../knowledge.service.ts';
@@ -168,6 +168,19 @@ export const TOOLS: Anthropic.Tool[] = [
     },
   },
   {
+    name: 'read_note',
+    description:
+      'Read the whole text of one note in page order (up to about 15,000 characters). Use it when you need all of a note rather than the passages that match a search: ' +
+      'above all when the student asks you to solve the questions in a note or in photos they just took ("bu fotoğraflardaki soruları çöz", "solve the questions in this note"). ' +
+      'The text of photographed pages was read automatically, so it may have small reading errors; fix obvious ones from context.',
+    input_schema: {
+      type: 'object',
+      properties: { note_id: { type: 'string' } },
+      required: ['note_id'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'create_summary',
     description:
       'Write a study summary of a topic that the student can open and download as a PDF ("bubble sort hakkında özet PDF hazırla", "make me a summary sheet of derivatives"). Use it only when the student asks for a summary, a summary sheet / PDF or notes to keep, not for ordinary explanations. It shows a card under your answer with "Open PDF" and "Save to my study files". ' +
@@ -265,6 +278,7 @@ export const STEP_LABELS: Record<string, string> = {
   draw_figure: 'Drawing a figure',
   create_topic_quiz: 'Writing quiz questions',
   create_summary: 'Writing a summary',
+  read_note: 'Reading the note',
 };
 
 // ---------- Girdi doğrulama ----------
@@ -528,6 +542,36 @@ const drawFigure = async (input: Record<string, unknown>, ctx: ToolContext) => {
   };
 };
 
+// Notun tamamı sayfa sırasıyla (soru çözme, "bu notu baştan anlat"): arama sadece en alakalı parçaları verir.
+const READ_NOTE_MAX_CHARS = 15000;
+
+const readNote = async (input: Record<string, unknown>, ctx: ToolContext) => {
+  const noteId = noteIdOf(input)!;
+  const note = await loadVisibleNote(noteId, ctx.userId);
+  const status = note.ai?.status;
+  if (status === 'pending' || status === 'processing') return { ok: false, reason: 'This note is still being read. Ask the student to try again in a minute.' };
+  if (status !== 'ready') return { ok: false, reason: 'The text of this note could not be read (it may be empty or unreadable).' };
+  const chunks = await NoteChunk.find({ note: noteId }).sort({ order: 1 }).select('page text').lean();
+  const pages: { page: number | null; text: string }[] = [];
+  let total = 0;
+  let truncated = false;
+  for (const c of chunks) {
+    if (total + c.text.length > READ_NOTE_MAX_CHARS) {
+      truncated = true;
+      break;
+    }
+    total += c.text.length;
+    const last = pages[pages.length - 1];
+    if (last && last.page === (c.page ?? null)) last.text += `\n${c.text}`;
+    else pages.push({ page: c.page ?? null, text: c.text });
+  }
+  return {
+    title: note.title,
+    pages,
+    ...(truncated && { truncated: 'Only the first part of the note fits; say so if a question you need is missing.' }),
+  };
+};
+
 // Konu özeti: girdi doğrulanır, Summary olarak kaydedilir, karta kimliği konur. Notlardan yazıldıysa
 // metindeki [n] atıfları bu mesajın kaynaklarına (search_notes) eşlenir ve nota göre toplanır.
 const createSummary = async (input: Record<string, unknown>, ctx: ToolContext) => {
@@ -589,6 +633,7 @@ const HANDLERS: Record<string, (input: Record<string, unknown>, ctx: ToolContext
   draw_figure: drawFigure,
   create_topic_quiz: createTopicQuiz,
   create_summary: createSummary,
+  read_note: readNote,
 };
 
 // Aracı çalıştırır ve modele gidecek tool_result içeriğini döner. Hatalar modele is_error olarak bildirilir

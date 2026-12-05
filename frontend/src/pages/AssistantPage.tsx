@@ -570,7 +570,7 @@ function AssistantReply({
         {cards.map((card, i) =>
           card.type === 'summary' ? (
             <div key={`s${i}`} className="mt-3">
-              <SummaryCard summaryId={card.summaryId} title={card.topic} fromNotes={card.fromNotes} />
+              <SummaryCard summaryId={card.summaryId} title={card.topic} fromNotes={card.fromNotes} onStudy={onStudy} />
             </div>
           ) : null
         )}

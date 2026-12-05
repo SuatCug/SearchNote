@@ -50,7 +50,7 @@ const PUBLIC_NOTES_MATCH = { group: null, visibility: { $nin: ['followers', 'pri
 
 // İzleyicinin görebileceği grupsuz notlar: herkese açık olanlar + kendi notları + takip ettiklerinin
 // "sadece takipçiler" notları.
-// Kişisel çalışma dosyaları (private) hiçbir listede çıkmaz; sadece Quizzes & flashcards sayfasında listelenir.
+// Kişisel çalışma dosyaları (private) bu listelerde çıkmaz; sadece Quizzes & flashcards sayfasında ve sahibinin profilindeki "Only me" sekmesinde (GET /notes/private) listelenir.
 const visibleNotesMatch = (viewerId: string | undefined, following: mongoose.Types.ObjectId[] = []) => ({
   group: null,
   visibility: { $ne: 'private' },

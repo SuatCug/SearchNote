@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, Download, FileText, FolderPlus, Loader2 } from 'lucide-react';
+import { Check, Download, FileText, FolderPlus, Layers, ListChecks, Loader2 } from 'lucide-react';
 import { useAppSelector } from '@/app/hooks';
 import { API_URL } from '@/services/baseApi';
 import { useSaveSummaryMutation } from '@/services/aiApi';
 import { getErrorMessage } from '@/lib/getErrorMessage';
+import type { StudyKind } from '@/types/api';
 
 // Asistanın yazdığı özet (create_summary): PDF'i yeni sekmede açar, indirir ya da çalışma dosyalarına kaydeder.
 // PDF endpoint'i Authorization başlığı istediği için fetch ile blob olarak alınır (bkz. lib/downloadNote.ts).
@@ -23,11 +24,35 @@ const fetchPdf = async (summaryId: string, token: string | null) => {
   return res.blob();
 };
 
+// Kaydedilen özetin sayfaları sunucuda okunur (birkaç saniye); quiz / flashcard ancak sonra üretilebilir.
+const waitUntilReady = async (noteId: string, token: string | null) => {
+  for (let i = 0; i < 40; i++) {
+    const res = await fetch(`${API_URL}/notes/${noteId}`, { headers: { Authorization: `Bearer ${token}` } });
+    if (res.ok) {
+      const status = ((await res.json()) as { data?: { note?: { ai?: { status?: string } } } }).data?.note?.ai?.status;
+      if (status === 'ready') return;
+      if (status && status !== 'pending' && status !== 'processing') throw new Error('Study tools aren’t available for this summary.');
+    }
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+  throw new Error('The summary is still being prepared. Try again in a minute.');
+};
+
 const fileName = (title: string) => `${title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Summary'}.pdf`;
 
-export default function SummaryCard({ summaryId, title, fromNotes }: { summaryId: string; title: string; fromNotes: boolean }) {
+export default function SummaryCard({
+  summaryId,
+  title,
+  fromNotes,
+  onStudy,
+}: {
+  summaryId: string;
+  title: string;
+  fromNotes: boolean;
+  onStudy: (study: { noteId: string; kind: StudyKind }) => void;
+}) {
   const token = useAppSelector((state) => state.auth.token);
-  const [busy, setBusy] = useState<'open' | 'download' | null>(null);
+  const [busy, setBusy] = useState<'open' | 'download' | 'quiz' | 'flashcards' | null>(null);
   const [error, setError] = useState('');
   const [save, { data: saved, isLoading: saving }] = useSaveSummaryMutation();
   const savedNote = saved?.data?.note;
@@ -69,6 +94,22 @@ export default function SummaryCard({ summaryId, title, fromNotes }: { summaryId
     }
   };
 
+  // Quiz / flashcards: özet çalışma dosyası olarak kaydedilir (gerekirse), okunması beklenir, pencere açılır.
+  const study = async (kind: 'quiz' | 'flashcards') => {
+    setError('');
+    setBusy(kind);
+    try {
+      const noteId = savedNote?._id ?? (await save(summaryId).unwrap()).data?.note._id;
+      if (!noteId) throw new Error('Could not save the summary.');
+      await waitUntilReady(noteId, token);
+      onStudy({ noteId, kind });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : getErrorMessage(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const onSave = async () => {
     setError('');
     try {
@@ -98,9 +139,15 @@ export default function SummaryCard({ summaryId, title, fromNotes }: { summaryId
         <button type="button" onClick={download} disabled={busy !== null} className={button}>
           {busy === 'download' ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />} Download
         </button>
+        <button type="button" onClick={() => study('quiz')} disabled={busy !== null} className={button}>
+          {busy === 'quiz' ? <Loader2 size={14} className="animate-spin" /> : <ListChecks size={14} />} Quiz
+        </button>
+        <button type="button" onClick={() => study('flashcards')} disabled={busy !== null} className={button}>
+          {busy === 'flashcards' ? <Loader2 size={14} className="animate-spin" /> : <Layers size={14} />} Flashcards
+        </button>
         {savedNote ? (
           <Link to={`/notes/${savedNote._id}`} className={`${button} border-green-200 text-green-700`}>
-            <Check size={14} /> Saved · Open in study files
+            <Check size={14} /> Saved · Open
           </Link>
         ) : (
           <button type="button" onClick={onSave} disabled={saving} className={button}>
@@ -108,6 +155,9 @@ export default function SummaryCard({ summaryId, title, fromNotes }: { summaryId
           </button>
         )}
       </div>
+      {(busy === 'quiz' || busy === 'flashcards') && (
+        <p className="mt-2 text-xs text-gray-500">Saving the summary to your study files and reading it… this takes a few seconds.</p>
+      )}
       {error && <p className="mt-2 text-xs text-red-600">{error}</p>}
     </div>
   );

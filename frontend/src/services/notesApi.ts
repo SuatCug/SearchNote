@@ -20,7 +20,7 @@ type Patch = { undo: () => void };
 
 // "NoteList" etiketli sayfalı not listeleri (akış, keşfet, kaydedilenler, profil ve grup notları). Endpoint'ler farklı
 // API dilimlerinde tanımlı olduğu için adla (tipsiz) güncellenir; hepsinin verisi aynı sayfalı NoteCard listesidir.
-const NOTE_LIST_ENDPOINTS = new Set(['getNotes', 'getFeed', 'getSavedNotes', 'getUserNotes', 'getGroupNotes']);
+const NOTE_LIST_ENDPOINTS = new Set(['getNotes', 'getFeed', 'getSavedNotes', 'getPrivateNotes', 'getUserNotes', 'getGroupNotes']);
 
 // Beğeni / kaydetme / yorum / indirme sayısı gibi küçük değişikliklerde açık listeler sunucudan yeniden çekilmez
 // (eskiden her beğenide akış, profil ve öneriler baştan yükleniyordu); önbellekteki kart yerinde güncellenir.
@@ -67,6 +67,12 @@ export const notesApi = baseApi.injectEndpoints({
     getSavedNotes: builder.query<NoteListResponse, NoteSearchParams>({
       query: (params) => ({ url: '/notes/saved', params: cleanParams(params) }),
       providesTags: ['NoteList', 'SavedList'],
+    }),
+    // Profildeki "Only me": kendi özel çalışma dosyalarım (yüklediklerim + asistanın kaydedilen özetleri).
+    // 'Knowledge': yeni dosya yüklenince / özet kaydedilince liste tazelenir.
+    getPrivateNotes: builder.query<NoteListResponse, NoteSearchParams>({
+      query: (params) => ({ url: '/notes/private', params: cleanParams(params) }),
+      providesTags: ['NoteList', 'Knowledge'],
     }),
     getTrendingCourses: builder.query<ApiResponse<{ courses: TrendingCourse[] }>, void>({
       query: () => '/notes/trending-courses',
@@ -233,6 +239,7 @@ export const {
   useGetNotesQuery,
   useGetFeedQuery,
   useGetSavedNotesQuery,
+  useGetPrivateNotesQuery,
   useGetTrendingCoursesQuery,
   useToggleSaveMutation,
   useGetFiltersQuery,
