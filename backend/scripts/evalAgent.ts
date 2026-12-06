@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import mongoose from 'mongoose';
 import connectDB from '../config/db.ts';
-import { User } from '../models/index.ts';
+import { AssistantMemory, User } from '../models/index.ts';
 import { isMock } from '../services/ai.service.ts';
 import { runAgent, type HistoryMessage } from '../services/agent/agent.service.ts';
 
@@ -34,6 +34,10 @@ interface EvalCase {
   noCites?: boolean;
   maxChars?: number;
   mentions?: string;
+  // Cevapta geçmemesi gereken ifade (regex), ör. dolgu girişler ("Great question").
+  forbidText?: string;
+  // Öğrencinin kalıcı hafızası (asistana mesajla birlikte verilir).
+  memories?: { _id: string; text: string }[];
   lang?: 'tr' | 'en';
 }
 
@@ -43,15 +47,17 @@ const PASS_THRESHOLD = 0.85;
 // da Türkçe not başlıkları ve kişi adları geçer ("Veri Yapıları Final Özeti", "Elif Yılmaz").
 // Harf sayımı kullanılmaz: İngilizce cevaplardaki tırnaksız Türkçe not başlıkları yanlış alarm verir.
 const TURKISH_WORDS = /(?<![\p{L}])(ve|bir|için|bu|şu|olarak|değil|ile|ama|çok|daha|var|yok|notun|notların|notlarında|istersen|başla|aşağıdaki|kendi|bunun|düğmesine|basarak|hazırladım|hazırlandı|veya|yardımcı|olabilirim|hangi|notlarından)(?![\p{L}])/giu;
-const looksTurkish = (text: string) => {
-  const plain = text.replace(/"[^"]*"|“[^”]*”|\([^)]*\)/g, ' ');
-  return (plain.match(TURKISH_WORDS) ?? []).length >= 2;
+const turkishWords = (text: string) => {
+  // Kod blokları da atlanır (değişken adları "var", "bu" gibi kelimelere benzeyebilir).
+  const plain = text.replace(/```[\s\S]*?(```|$)|`[^`]*`/g, ' ').replace(/"[^"]*"|“[^”]*”|\([^)]*\)/g, ' ');
+  return plain.match(TURKISH_WORDS) ?? [];
 };
+const looksTurkish = (text: string) => turkishWords(text).length >= 2;
 
 // İngilizce cevap tahmini (Türkçe beklenen vakalar için): sık İngilizce kelimeler. Tek cümlelik Türkçe cevaplar
 // Türkçe kelime eşiğini geçmeyebilir; bu yüzden "Türkçe değil" kararı İngilizce görünmesine bağlıdır.
-const ENGLISH_WORDS = /(?<![p{L}])(the|you|your|can|help|with|how|what|this|and|is|are|today|I)(?![p{L}])/gu;
-const looksEnglish = (text: string) => (text.replace(/"[^"]*"|“[^”]*”|([^)]*)/g, ' ').match(ENGLISH_WORDS) ?? []).length >= 3;
+const ENGLISH_WORDS = /(?<![\p{L}])(the|you|your|can|help|with|how|what|this|and|is|are|today|I)(?![\p{L}])/gu;
+const looksEnglish = (text: string) => (text.replace(/"[^"]*"|“[^”]*”|\([^)]*\)/g, ' ').match(ENGLISH_WORDS) ?? []).length >= 3;
 
 const grade = (c: EvalCase, result: Awaited<ReturnType<typeof runAgent>>) => {
   const called = result.steps.map((s) => s.tool);
@@ -77,15 +83,20 @@ const grade = (c: EvalCase, result: Awaited<ReturnType<typeof runAgent>>) => {
   }
   // Soru işareti ya da "… yaz / söyle" gibi bir istek: ikisi de öğrenciden bilgi ister.
   if (c.asks && !/\?|(yaz|söyle|belirt|tell me|let me know)/i.test(result.text)) failures.push('did not ask a clarifying question');
-  if (c.noCites && /[d{1,2}]/.test(result.text)) failures.push('cited a source for something not in the notes');
+  if (c.noCites && /\[\d{1,2}\]/.test(result.text)) failures.push('cited a source for something not in the notes');
   if (c.maxChars && result.text.length > c.maxChars) failures.push(`reply too long (${result.text.length} > ${c.maxChars} chars)`);
   if (c.mentions && !new RegExp(c.mentions, 'i').test(result.text)) failures.push(`reply doesn't mention /${c.mentions}/`);
+  if (c.forbidText && new RegExp(c.forbidText, 'i').test(result.text)) failures.push(`reply contains /${c.forbidText}/`);
+  // Ortak: dolgu girişler (doğal konuşma için).
+  if (/^(great question|good question|harika (bir )?soru|güzel (bir )?soru|tabii ki!|of course!|certainly!)/i.test(result.text.trim())) {
+    failures.push('starts with filler');
+  }
   if (c.namesNote) {
     for (const card of studyCards) if (card.type === 'study' && !result.text.includes(card.noteTitle)) failures.push(`reply doesn't name the note "${card.noteTitle}"`);
   }
   if (c.cites && (!/\[\d{1,2}\]/.test(result.text) || !result.sources.length)) failures.push('no [n] citation');
   if (c.lang === 'tr' && looksEnglish(result.text) && !looksTurkish(result.text)) failures.push('reply not in Turkish');
-  if (c.lang === 'en' && looksTurkish(result.text)) failures.push('reply not in English');
+  if (c.lang === 'en' && looksTurkish(result.text)) failures.push(`reply not in English (${turkishWords(result.text).slice(0, 5).join(', ')})`);
 
   // Ortak kurallar: quiz sorusu sohbete yazılmaz, öğrenciden dosya istenmez, boş cevap olmaz.
   const questionLines = result.text.split('\n').filter((l) => /\?\s*$/.test(l.trim())).length;
@@ -113,6 +124,8 @@ const run = async () => {
   if (!user) throw new Error(`Eval user not found: ${email}`);
 
   console.log(`Running ${selected.length} case(s) as ${email}\n`);
+  // remember aracı gerçek kayıt yazar: eval sonunda eval sırasında eklenen hafıza kayıtları silinir.
+  const evalStart = new Date();
   let passed = 0;
   const started = Date.now();
   for (const c of selected) {
@@ -121,6 +134,7 @@ const run = async () => {
       const result = await runAgent({
         userId: String(user._id),
         history: c.history ?? [],
+        memories: c.memories,
         message: c.message,
         note: c.note,
         emit: () => undefined,
@@ -136,6 +150,7 @@ const run = async () => {
       console.log(`✗ ${c.id.padEnd(20)} error: ${(error as Error).message}`);
     }
   }
+  await AssistantMemory.deleteMany({ user: user._id, createdAt: { $gte: evalStart } });
   const rate = selected.length ? passed / selected.length : 0;
   console.log(`\n${passed}/${selected.length} passed (${Math.round(rate * 100)}%) in ${Math.round((Date.now() - started) / 1000)}s`);
   return rate >= PASS_THRESHOLD;

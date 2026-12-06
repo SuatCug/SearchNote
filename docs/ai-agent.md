@@ -62,7 +62,10 @@ mantık tek yerde kalır.
 | `backend/services/agent/figure.ts` | Şekil tarifinin doğrulanması (`normalizeFigure`), aralık hesabı, ifade ayrıştırıcı, çizim parçaları (`layoutFigure`) |
 | `backend/services/agent/summary.ts` | Özet girdisinin doğrulanması (`normalizeSummary`) ve pdfkit ile PDF üretimi (`renderSummaryPdf`) |
 | `backend/controllers/summary.controller.ts` | Özet PDF indirme ve "Save to my study files" |
-| `backend/models/assistantChat.model.ts` | Sohbet ve mesajlar (90 gün TTL) |
+| `backend/models/assistantChat.model.ts` | Sohbet ve mesajlar (90 gün TTL), uzun sohbet özeti, fotoğraf eki |
+| `backend/services/agent/memory.ts` | Kalıcı hafıza (kaydet / listele / sil, mesaj bağlamı) ve sohbet özeti |
+| `backend/models/assistantMemory.model.ts` | Asistanın kalıcı hafızası (öğrencinin kaydettirdikleri) |
+| `frontend/src/components/ai/Markdown.tsx` | Cevapların Markdown görünümü (mobilde aynı ayrıştırıcı) |
 | `backend/models/summary.model.ts` | Asistanın özetleri (sadece sahibi görür, 90 gün TTL) |
 | `frontend/src/pages/AssistantPage.tsx` | Sohbet ekranı, adım göstergesi, kaynaklar, kartlar |
 | `frontend/src/components/ai/SummaryCard.tsx` | Özet kartı: PDF açma / indirme, kaydetme, kaydedilen özetten quiz / flashcard |
@@ -77,7 +80,7 @@ uygulamadaki çizim aynı `layoutFigure` çıktısından üretilir).
 
 | Araç | Girdi | Çağırdığı servis | Yan etki |
 |---|---|---|---|
-| `search_notes` | `query`, `note_id?`, `course?` | `searchNotesContent` (Voyage embedding + Atlas Vector Search + metin araması) | Kaynakları numaralar, `sources` olayı |
+| `search_notes` | `query`, `note_id?`, `note_ids?` (2-4 not, karşılaştırma), `course?` | `searchNotesContent` (Voyage embedding + Atlas Vector Search + metin araması) | Kaynakları numaralar, `sources` olayı |
 | `check_notes` | `topic` | `searchNotesContent` (not başına 1 parça, en fazla 5 aday, kısa alıntı) | — (öğrenciye gösterilmez; genel bir soruda ilgili not önerip önermeyeceğine karar vermek için) |
 | `find_notes` | `query` | `searchPracticeNotes` | — |
 | `read_note` | `note_id` | Görünürlük kontrolü + `NoteChunk` (sayfa sırasıyla, en fazla ~15.000 karakter) | — (fotoğraflanmış sayfaların sorularını çözmek gibi notun tamamı gerektiğinde) |
@@ -87,6 +90,8 @@ uygulamadaki çizim aynı `layoutFigure` çıktısından üretilir).
 | `draw_figure` | `kind` (`graph` / `geometry`), `title?`, `functions?`, `shapes?`, `x_range?`, `y_range?`, `axes?`, `grid?` | `normalizeFigure` | `card` olayı (`figure`); cevap başına en fazla 2 şekil |
 | `get_learning_analysis` | — | `buildKnowledgeMap` | `card` olayı (bilgi haritası bağlantısı) |
 | `get_practice_list` | — | `buildPracticeList` | — |
+| `remember` | `text` (3-200) | `memory.saveMemory` → `AssistantMemory` | Kalıcı hafızaya bir tercih / bilgi ekler (kişi başına en fazla 20) |
+| `forget_memory` | `memory_id` | `memory.deleteMemory` | Hafızadan bir kaydı siler |
 
 Hiçbir araç başkalarının verisini silmez, paylaşmaz ya da düzenlemez; yazdıkları tek şey öğrencinin kendi özet
 kaydıdır (`create_summary`). Araç hataları modele `is_error: true` ile bildirilir. Model
@@ -140,7 +145,11 @@ yazdığı tek şey budur; başka veri değiştirmez.
 
 ## 4. Akış (SSE) sözleşmesi
 
-`POST /api/ai/agent/messages` gövdesi: `{ message: string (1-1000), chatId?: string, noteId?: string }`.
+`POST /api/ai/agent/messages` gövdesi: `{ message: string (1-1000), chatId?: string, noteId?: string, attachNote?: boolean }`
+ya da yeniden üretmek için `{ regenerate: true, chatId, noteId? }` (son cevap silinir, son kullanıcı mesajı tekrar
+cevaplanır; web'de "Regenerate" ve hata sonrası "Retry"). `attachNote`: `noteId` bu mesajla gönderilen fotoğraflardır
+(mobilde çekilen sorular); öğrencinin kendi notuysa kullanıcı mesajına `attachment: {noteId, title, pages}` olarak
+kaydedilir ve sohbette ek kartı olarak görünür (gönderildiği oturumda mobilde küçük resimler).
 Akış başlamadan oluşan hatalar normal JSON döner (401/403, 404, 409 sohbet dolu, 429 kota / aktif akış,
 503 AI kapalı). Akış başladıktan sonra her olay `data: {json}\n\n` biçimindedir. Bağlantı boşta kapanmasın diye
 15 saniyede bir `: ping` yorumu gönderilir.
@@ -155,7 +164,7 @@ Akış başlamadan oluşan hatalar normal JSON döner (401/403, 404, 409 sohbet 
 | `done` | `messageId` | Cevap kaydedildi |
 | `error` | `message` | Cevap tamamlanamadı (yazılan kısım `incomplete` olarak saklanır) |
 
-Diğer uç noktalar: `GET /api/ai/agent/chats`, `GET /api/ai/agent/chats/:id`, `DELETE /api/ai/agent/chats/:id`,
+Diğer uç noktalar: `GET /api/ai/agent/memories`, `DELETE /api/ai/agent/memories/:id` (kalıcı hafıza), `GET /api/ai/agent/chats`, `GET /api/ai/agent/chats/:id`, `DELETE /api/ai/agent/chats/:id`,
 `GET /api/ai/summaries/:id/pdf` (`?inline=1` tarayıcıda açar) ve `POST /api/ai/summaries/:id/save`.
 Hepsi oturum açmış ve e-postası doğrulanmış kullanıcı ister, sadece kendi sohbetlerine / özetlerine erişir.
 PDF ucu `Authorization` başlığı istediği için web PDF'i `fetch` ile blob olarak alır.
@@ -165,8 +174,15 @@ PDF ucu `Authorization` başlığı istediği için web PDF'i `fetch` ile blob o
 - Model: `AGENT_MODEL`, boşsa `AI_MODEL` (varsayılan `claude-haiku-5-5`), `effort: low`, `max_tokens: 8000`.
 - Kota: `AI_DAILY_AGENT_MESSAGES` (varsayılan 30) mesaj/gün/kullanıcı. Hiç cevap yazılamazsa hak geri verilir.
 - Döngü sınırı: en fazla 5 araç turu. 6. çağrıda `tool_choice: none` ile model elindekilerle cevap yazar.
-- Bağlam: son 12 mesaj düz metin olarak gider. Asistan mesajlarına değindiği notların kimlikleri eklenir
-  ("o nottan..." gibi devam istekleri için). Not parçaları en fazla 1500 karakter, arama başına en fazla 8 parça.
+- Bağlam: özetlenmemiş son mesajlar düz metin gider (en az 12, en fazla 20); daha eskileri sohbetin **özeti** olarak
+  ilk mesajın önüne eklenir (`services/agent/memory.ts` → `summarizeChatIfNeeded`). Özet, cevaptan sonra arka planda,
+  özetlenmemiş en az 8 eski mesaj birikince ucuz bir çağrıyla güncellenir (`AssistantChat.summary`, `summaryUpTo`).
+  Asistan mesajlarına değindiği notların kimlikleri, kullanıcı mesajlarına fotoğraf eki (not kimliği) eklenir
+  ("o nottan...", "2. soruyu tekrar anlat" gibi devam istekleri için). Not parçaları en fazla 1500 karakter, arama başına en fazla 8 parça.
+- **Prompt caching:** araçlar + sistem talimatı sabittir ve açık `cache_control` işaretiyle önbelleğe alınır; büyüyen
+  sohbet / araç turları üst düzey otomatik önbellekle tekrar okunur. Değişken her şey (bugünün tarihi, açık not, kalıcı
+  hafıza) kullanıcı mesajının sonundadır, sistem talimatına konmaz. Log: `cached=` (okunan) ve `written=` (yazılan)
+  token. Ölçüm (2026-12-06): çağrı başına ~10 bin token önbellekten okunuyor, önbelleksiz girdi birkaç token.
 - Kullanıcı başına aynı anda tek akış (çift gönderim ve maliyet için; bellekte tutulur, tek instance varsayımı).
 - Her mesaj için log satırı (içerik loglanmaz):
   `[agent] tools=find_notes,create_study_set in=… cached=… out=… ms=…`
@@ -197,7 +213,7 @@ PDF ucu `Authorization` başlığı istediği için web PDF'i `fetch` ile blob o
 
 ### Değerlendirme seti (evaluation)
 
-`npm run eval:agent` (backend) komutu `backend/scripts/agent-eval-cases.json` dosyasındaki 53 isteği gerçek
+`npm run eval:agent` (backend) komutu `backend/scripts/agent-eval-cases.json` dosyasındaki 63 isteği gerçek
 modelle asistana sorar. Her cevabı **kodla** puanlar, LLM hakemi kullanmaz:
 
 - Beklenen araçlar çağrıldı mı (`tools`, `anyOf`), istenmeyen bir araç çağrıldı mı (`forbid`, `noTools`)?
@@ -206,7 +222,9 @@ modelle asistana sorar. Her cevabı **kodla** puanlar, LLM hakemi kullanmaz:
 - Cevap öğrencinin dilinde mi (`lang`)?
 - Netleştirme sorusu soruldu mu (`asks`), notta olmayan konuda atıf yapılmadı mı (`noCites`), cevap çok uzun mu
   (`maxChars`), beklenen ifade geçiyor mu (`mentions`), kartta notun adı ve istenen sayı var mı (`namesNote`, `count`)?
-- Ortak kurallar: sohbete quiz sorusu yazılmamalı, öğrenciden PDF veya dosya istenmemeli, cevap boş olmamalı.
+- Hafıza vakaları (`memories` alanı mesajla birlikte verilir), yasak ifade (`forbidText`); eval sırasında `remember` ile
+  yazılan kayıtlar sonda silinir.
+- Ortak kurallar: dolgu girişle başlanmamalı, sohbete quiz sorusu yazılmamalı, öğrenciden PDF veya dosya istenmemeli, cevap boş olmamalı.
 
 Sohbet kaydedilmez ve kota düşmez; Haiku ile bir tur birkaç sent tutar. Başarı oranı %85'in altındaysa çıkış
 kodu 1 döner. Belirli vakaları çalıştırmak için id'lerinden bir kelime verilir: `npm run eval:agent -- quiz analysis`.
@@ -217,10 +235,28 @@ görebildiği notlara göre yazıldı.
 yeni vaka olarak ekleyin. Örneğin `quiz-course-tr` vakası şu şikâyetten geldi: "calculus 2 için soru
 hazırla" deyince asistan "PDF'den mi, kendim mi üreteyim?" diye soruyordu. İlk çalıştırma (2026-12-04): 20/20. "calculus 2 5 soru hazırla" şikâyetinden sonra `quiz-count-tr` vakası ve `namesNote` kuralı (kart çıkan cevapta seçilen notun adı yazmalı) eklendi.
 
+### Kalıcı hafıza ve doğal konuşma (2026-12-06)
+
+- **İki hafıza ayrıdır.** Sohbet özeti sadece o sohbete aittir; kalıcı hafıza (`AssistantMemory`) öğrencinin açıkça
+  "bunu hatırla" dediği ya da kalıcı olarak belirttiği tercihlerdir (ör. "cevapları kısa ver", "CENG 2. sınıf") ve her
+  sohbette mesajın bağlamına eklenir. Hassas kişisel veri, tek seferlik istekler ve not içeriği kaydedilmez (araç
+  açıklamasında). Öğrenci "neleri hatırlıyorsun?", "unut" diyebilir; web'de sohbet listesindeki **What the assistant
+  remembers** penceresinden görüp silebilir. Hesap silinince silinir.
+- **Biçim:** arayüz Markdown çizer (`frontend/src/components/ai/Markdown.tsx`, mobilde
+  `proje5/mobil-app/src/components/ai/Markdown.tsx`; ikisi aynı küçük ayrıştırıcı, bağımlılık yok, HTML yorumlanmaz):
+  kalın, italik, satır içi kod, dilli kod blokları (kopyala düğmesiyle), tablolar, listeler, kısa başlıklar. Talimat,
+  biçimi sadece okunmayı kolaylaştırdığında kullanmasını söyler; kısa cevaplar düz cümledir. Matematik yine Unicode.
+- **Doğallık:** yazım hatası / Türkçe karaktersiz / yarım mesajlar en olası anlamıyla okunur; "neden?", "bir örnek
+  daha" gibi kısa takipler önceki konuya bağlanır; dolgu girişler ("Harika soru!") ve her cevabın sonunda aynı teklif
+  yasaktır; uzunluk sorunun zorluğuna göre ayarlanır.
+- **Notları karşılaştırma:** `search_notes`'a `note_ids` (2-4) verilir; tek embedding çağrısıyla her nottan parça gelir,
+  eşleşmeyen not `no_match_in_notes` ile bildirilir (model o not için uydurmaz).
+- **Arayüz:** son cevabın altında Kopyala ve Yeniden üret; hata / yarım cevapta Retry.
+
 ### Davranış rehberi
 
 Sistem talimatı `SearchNote_AI_Agent_Kullanici_Davranisi_ve_Kalite_Rehberi.md` dosyasına göre düzenlendi
-(2026-12-04, şu an `PROMPT_VERSION` 2026-12-05.9; sürüm her log satırında `v=` olarak görünür):
+(2026-12-04, şu an `PROMPT_VERSION` 2026-12-06.2; sürüm her log satırında `v=` olarak görünür):
 
 - Önce isteği anla, sonra araç seç. Selamlaşma, teşekkür ve genel sorularda ("RAG nedir?") araç çağrılmaz. Notlarla
   ilgili sorularda önce aranır; bir şeyin notta olup olmadığı aramadan söylenmez. Arama boş dönerse bir kez de

@@ -6,13 +6,18 @@ import { assertNoteVisible } from '../services/note.service.ts';
 import { consumeQuota, isAiEnabled, refundQuota } from '../services/ai.service.ts';
 import { runAgent, type HistoryMessage } from '../services/agent/agent.service.ts';
 import type { AgentEvent } from '../services/agent/tools.ts';
+import {
+  MAX_RAW_MESSAGES,
+  RECENT_MESSAGES,
+  deleteMemory as removeMemory,
+  listMemories as loadMemories,
+  summarizeChatIfNeeded,
+} from '../services/agent/memory.ts';
 
 // AI asistanı sohbetleri. Mesaj gönderme Server-Sent Events ile akışla cevap verir:
 //   data: {"type":"chat"|"step"|"sources"|"card"|"text"|"done"|"error", ...}\n\n
 // Olayların biçimi: services/agent/tools.ts → AgentEvent. Ayrıntılı tasarım: docs/ai-agent.md.
 
-// Modele bağlam olarak giden son mesaj sayısı.
-const HISTORY_MESSAGES = 12;
 const MAX_MESSAGES_PER_CHAT = 100;
 const MAX_CHATS_PER_USER = 50;
 const KEEPALIVE_MS = 15_000;
@@ -32,6 +37,7 @@ const loadOwnChat = async (id: string, userId: string) => {
 type StoredMessage = {
   role: string;
   text: string;
+  attachment?: { noteId: string; title?: string | null; pages?: number | null } | null;
   sources?: { n: number; page?: number | null; note?: { _id: string; title: string } | null }[] | null;
   cards?: {
     type: string;
@@ -45,12 +51,25 @@ type StoredMessage = {
     reminder?: { _id: string; title: string; examDate: string } | null;
   }[] | null;
 };
-const toHistory = (messages: StoredMessage[]): HistoryMessage[] => {
+// Uzun sohbette: özetin kapsamadığı mesajlar düz gider (en fazla MAX_RAW_MESSAGES); özet yoksa son RECENT_MESSAGES.
+// Özet, ilk düz mesajın önüne eklenir (bkz. services/agent/memory.ts).
+const toHistory = (messages: StoredMessage[], summary?: { text: string; upTo: number }): HistoryMessage[] => {
+  const start = Math.max(
+    0,
+    messages.length - MAX_RAW_MESSAGES,
+    summary?.text ? Math.min(summary.upTo, messages.length - RECENT_MESSAGES) : messages.length - RECENT_MESSAGES
+  );
   const history = messages
-    .slice(-HISTORY_MESSAGES)
+    .slice(start)
     .filter((m) => m.text.trim())
     .map((m): HistoryMessage => {
-      if (m.role === 'user') return { role: 'user', text: m.text };
+      if (m.role === 'user') {
+        // Mesajla gönderilen fotoğraflar: takip sorularında ("2. soruyu tekrar anlat") model hangi not olduğunu bilsin.
+        const a = m.attachment;
+        return { role: 'user', text: a ? `${m.text}
+
+(Attached ${a.pages ?? ''} photo page(s), uploaded as the note "${a.title ?? ''}", note_id ${a.noteId})` : m.text };
+      }
       // Takip soruları için ("hangi sayfadaydı?", "o nottan quiz yap"): cevaptaki [n] kaynakları sayfalarıyla ve
       // açılan kartlar not kimlikleriyle eklenir.
       const sources = (m.sources ?? [])
@@ -79,6 +98,11 @@ const toHistory = (messages: StoredMessage[]): HistoryMessage[] => {
     });
   // Bağlam bir asistan mesajıyla başlamasın (ilk mesaj user olmalı).
   while (history[0]?.role === 'assistant') history.shift();
+  if (summary?.text && start > 0 && history[0]) {
+    history[0] = { role: 'user', text: `(Summary of the earlier part of this chat: ${summary.text})
+
+${history[0].text}` };
+  }
   return history;
 };
 
@@ -105,22 +129,44 @@ const deleteChat = asyncHandler<AuthedRequest>(async (req, res) => {
 const sendMessage = asyncHandler<AuthedRequest>(async (req, res) => {
   if (!isAiEnabled()) throw new ApiError(503, 'AI features are not configured on this server.');
   const userId = req.user.id;
-  const message = String(req.body.message).trim();
+  // regenerate: son cevap silinir ve son kullanıcı mesajı yeniden cevaplanır ("Regenerate" / hata sonrası "Retry").
+  const regenerate = req.body.regenerate === true;
+  let message = regenerate ? '' : String(req.body.message).trim();
   const chatId = req.body.chatId ? String(req.body.chatId) : undefined;
   const noteId = req.body.noteId ? String(req.body.noteId) : undefined;
+  const attachNote = req.body.attachNote === true && !!noteId;
 
   if (activeUsers.has(userId)) throw new ApiError(429, 'The assistant is still answering your previous message.');
 
   let chat = chatId ? await loadOwnChat(chatId, userId) : null;
-  if (chat && chat.messages.length >= MAX_MESSAGES_PER_CHAT) {
+  let regeneratedAttachment: { noteId: string; title?: string | null; pages?: number | null } | undefined;
+  if (regenerate) {
+    if (!chat) throw new ApiError(404, 'Chat not found.');
+    while (chat.messages.at(-1)?.role === 'assistant') chat.messages.pop();
+    const last = chat.messages.at(-1);
+    if (!last) throw new ApiError(400, 'There is no message to answer again.');
+    message = last.text;
+    regeneratedAttachment = last.attachment ?? undefined;
+    // Kullanıcı mesajı aşağıda yeniden eklenir; özet bu mesajları kapsıyorsa geri alınır.
+    chat.messages.pop();
+    if ((chat.summaryUpTo ?? 0) > chat.messages.length) {
+      chat.summary = '';
+      chat.summaryUpTo = 0;
+    }
+  } else if (chat && chat.messages.length >= MAX_MESSAGES_PER_CHAT) {
     throw new ApiError(409, 'This chat is full. Start a new chat.');
   }
   let note: { id: string; title: string } | undefined;
+  let attachment = regeneratedAttachment;
   if (noteId) {
-    const doc = await Note.findById(noteId).select('title group author visibility').lean();
+    const doc = await Note.findById(noteId).select('title group author visibility ai.pages').lean();
     if (!doc) throw new ApiError(404, 'Note not found.');
     await assertNoteVisible(doc as Parameters<typeof assertNoteVisible>[0], userId);
     note = { id: noteId, title: doc.title };
+    // Ek sadece öğrencinin kendi yüklediği dosya olabilir (başkasının notu sohbette "gönderilmiş fotoğraf" gibi görünmesin).
+    if (attachNote && String(doc.author) === userId) {
+      attachment = { noteId, title: doc.title, pages: (doc as { ai?: { pages?: number } }).ai?.pages ?? undefined };
+    }
   }
 
   // Hak bittiyse 429 normal JSON hata olarak döner (akış henüz başlamadı).
@@ -149,11 +195,14 @@ const sendMessage = asyncHandler<AuthedRequest>(async (req, res) => {
 
   let streamed = '';
   try {
-    const history = chat ? toHistory(chat.messages) : [];
+    const [history, memories] = await Promise.all([
+      chat ? toHistory(chat.messages, { text: chat.summary ?? '', upTo: chat.summaryUpTo ?? 0 }) : [],
+      loadMemories(userId),
+    ]);
     if (!chat) {
       chat = new AssistantChat({ user: userId, title: message.replace(/^\(Exam reminder[^)]*\)\s*/, '').replace(/\s+/g, ' ').slice(0, 80), messages: [] });
     }
-    chat.messages.push({ role: 'user', text: message });
+    chat.messages.push({ role: 'user', text: message, ...(attachment && { attachment }) });
     await chat.save();
     send({ type: 'chat', id: String(chat._id), title: chat.title });
     if (!chatId) void pruneOldChats(userId);
@@ -162,6 +211,7 @@ const sendMessage = asyncHandler<AuthedRequest>(async (req, res) => {
       userId,
       chatId: String(chat._id),
       history,
+      memories,
       message,
       note,
       signal: abort.signal,
@@ -182,6 +232,8 @@ const sendMessage = asyncHandler<AuthedRequest>(async (req, res) => {
     await chat.save();
     send({ type: 'sources', sources: result.sources });
     send({ type: 'done', messageId: String(chat.messages.at(-1)!._id) });
+    // Uzun sohbette eski mesajlar arka planda özetlenir (cevabı geciktirmez).
+    void summarizeChatIfNeeded(String(chat._id));
   } catch (error) {
     const aborted = abort.signal.aborted;
     if (!aborted) console.error('Agent error:', (error as Error).message);
@@ -220,4 +272,16 @@ const pruneOldChats = async (userId: string) => {
   }
 };
 
-export { listChats, getChat, deleteChat, sendMessage };
+// Asistanın kalıcı hafızası: öğrenci neyin kaydedildiğini görebilir ve silebilir.
+const listMemories = asyncHandler<AuthedRequest>(async (req, res) => {
+  const memories = await loadMemories(req.user.id);
+  res.json({ success: true, data: { memories } });
+});
+
+const deleteMemory = asyncHandler<AuthedRequest>(async (req, res) => {
+  const removed = await removeMemory(req.user.id, req.params.id);
+  if (!removed) throw new ApiError(404, 'Memory not found.');
+  res.json({ success: true, data: null });
+});
+
+export { listChats, getChat, deleteChat, sendMessage, listMemories, deleteMemory };

@@ -10,6 +10,7 @@ import {
   ContactMessage,
   Report,
   AssistantChat,
+  AssistantMemory,
   Summary,
   QuizAttempt,
   AiUsage,
@@ -80,9 +81,10 @@ const deleteAccount = async (userId: string) => {
     Notification.deleteMany({ $or: [{ recipient: id }, { actor: id }, { note: { $in: noteIds } }] }),
     ContactMessage.updateMany({ user: id }, { $unset: { user: 1 } }),
     Report.deleteMany({ $or: [{ reporter: id }, { targetType: 'user', target: id }] }),
-    // Yapay zekâ verileri: asistan sohbetleri, quiz cevapları (bilgi haritası) ve günlük kullanım sayaçları.
+    // Yapay zekâ verileri: asistan sohbetleri ve hafızası, quiz cevapları (bilgi haritası) ve günlük kullanım sayaçları.
     // (Kendi notlarındaki başkalarının cevapları removeNoteAiData ile gider.)
     AssistantChat.deleteMany({ user: id }),
+    AssistantMemory.deleteMany({ user: id }),
     Summary.deleteMany({ user: id }),
     QuizAttempt.deleteMany({ user: id }),
     AiUsage.deleteMany({ user: id }),

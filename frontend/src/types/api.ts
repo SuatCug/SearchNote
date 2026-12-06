@@ -221,9 +221,17 @@ export interface AssistantMessage {
   text: string;
   sources?: AssistantSource[];
   cards?: AssistantCard[];
+  // Kullanıcı mesajıyla gönderilen fotoğraflar (mobilde çekilip özel çalışma dosyası olarak yüklenen not).
+  attachment?: { noteId: string; title?: string; pages?: number };
   steps?: { tool: string; ok: boolean }[];
   incomplete?: boolean;
   createdAt: ISODate;
+}
+
+export interface AssistantMemory {
+  _id: string;
+  text: string;
+  createdAt: string;
 }
 
 export interface AssistantChatSummary {

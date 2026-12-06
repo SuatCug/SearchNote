@@ -16,6 +16,8 @@ export class AssistantRequestError extends Error {
 export async function streamAssistantMessage(params: {
   token: string;
   message: string;
+  // Son cevabı yeniden üret (message gönderilmez).
+  regenerate?: boolean;
   chatId?: string;
   noteId?: string;
   signal: AbortSignal;
@@ -24,7 +26,11 @@ export async function streamAssistantMessage(params: {
   const res = await fetch(`${API_URL}/ai/agent/messages`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${params.token}`, Accept: 'text/event-stream' },
-    body: JSON.stringify({ message: params.message, chatId: params.chatId, noteId: params.noteId }),
+    body: JSON.stringify(
+      params.regenerate
+        ? { regenerate: true, chatId: params.chatId, noteId: params.noteId }
+        : { message: params.message, chatId: params.chatId, noteId: params.noteId }
+    ),
     signal: params.signal,
   });
 

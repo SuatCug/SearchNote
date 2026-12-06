@@ -28,12 +28,28 @@ router.get('/status', authenticate, aiController.getStatus);
 router.get('/agent/chats', verifiedOnly, agentController.listChats);
 router.get('/agent/chats/:id', idParamRules, validate, verifiedOnly, agentController.getChat);
 router.delete('/agent/chats/:id', idParamRules, validate, verifiedOnly, agentController.deleteChat);
+// Asistanın kalıcı hafızası (öğrencinin kaydettirdiği tercihler / bilgiler): listeleme ve silme.
+router.get('/agent/memories', verifiedOnly, agentController.listMemories);
+router.delete('/agent/memories/:id', idParamRules, validate, verifiedOnly, agentController.deleteMemory);
 router.post(
   '/agent/messages',
   verifiedOnly,
-  body('message').isString().trim().isLength({ min: 1, max: 1000 }).withMessage('Write a message (up to 1000 characters).'),
+  // regenerate: son cevabı yeniden üretir (mesaj gönderilmez; son kullanıcı mesajı yeniden cevaplanır).
+  body('regenerate').optional().isBoolean().toBoolean(),
+  body('message')
+    .if((_value, { req }) => req.body.regenerate !== true)
+    .isString()
+    .trim()
+    .isLength({ min: 1, max: 1000 })
+    .withMessage('Write a message (up to 1000 characters).'),
+  body('chatId')
+    .if((_value, { req }) => req.body.regenerate === true)
+    .notEmpty()
+    .withMessage('Choose a chat to regenerate.'),
   body('chatId').optional({ values: 'falsy' }).isMongoId().withMessage('Invalid chat id.'),
   body('noteId').optional({ values: 'falsy' }).isMongoId().withMessage('Invalid note id.'),
+  // attachNote: noteId, bu mesajla gönderilen fotoğraflardır (sohbette ek olarak gösterilir; öğrencinin kendi notu olmalı).
+  body('attachNote').optional().isBoolean().toBoolean(),
   validate,
   agentController.sendMessage
 );

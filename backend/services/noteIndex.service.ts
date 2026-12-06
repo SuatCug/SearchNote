@@ -518,23 +518,26 @@ interface SearchOptions {
   viewerId: string;
   // Sadece bu notun içinde ara (görünürlüğü çağıran kontrol eder).
   noteId?: string;
+  // Sadece bu notların içinde ara (karşılaştırma için 2-4 not; görünürlüğü çağıran kontrol eder). Tek embedding çağrısı.
+  noteIds?: string[];
   courseCode?: string;
   limit?: number;
   perNote?: number;
 }
 
-const searchNotesContent = async ({ query, viewerId, noteId, courseCode, limit = 8, perNote = 2 }: SearchOptions) => {
+const searchNotesContent = async ({ query, viewerId, noteId, noteIds: scopeIds, courseCode, limit = 8, perNote = 2 }: SearchOptions) => {
   const primary = detectLang(query);
   const secondary = primary === 'turkish' ? 'english' : 'turkish';
   // Ders filtresi verildiyse arama o dersin notlarıyla sınırlanır (dersin notu yoksa sonuç da yoktur).
-  const filterIds = !noteId && courseCode ? await courseFilterNoteIds(courseCode) : undefined;
+  const explicit = noteId ? [noteId] : scopeIds?.length ? scopeIds : undefined;
+  const filterIds = !explicit && courseCode ? await courseFilterNoteIds(courseCode) : undefined;
   if (filterIds && !filterIds.length) return [];
-  const scope = noteId ? [new mongoose.Types.ObjectId(noteId)] : filterIds;
+  const scope = explicit ? explicit.map((id) => new mongoose.Types.ObjectId(id)) : filterIds;
   const [lists, courseNoteIds] = await Promise.all([
     Promise.all([textSearch(query, primary, scope), textSearch(query, secondary, scope), vectorSearch(query, scope)]),
     // Öne alınacak ders notları: filtre varsa filtredeki ders (metinde kelime eşleşmesi olmasa da o dersin sayfaları
     // gelir: "örnek soru" İngilizce bir notta geçmez), yoksa sorguda adı / kodu geçen ders. Tek not içinde gerekmez.
-    noteId ? Promise.resolve([]) : filterIds ?? courseMatchedNoteIds(query),
+    explicit ? Promise.resolve([]) : filterIds ?? courseMatchedNoteIds(query),
   ]);
   const fused = await boostCourseNotes(fuseResults(lists), courseNoteIds);
   if (!fused.length) return [];
@@ -543,7 +546,7 @@ const searchNotesContent = async ({ query, viewerId, noteId, courseCode, limit =
   // kontrolü önceden yapılmıştır).
   const noteIds = [...new Set(fused.map((h) => String(h.note)))];
   let visibility = {};
-  if (!noteId) {
+  if (!explicit) {
     const viewer = await User.findById(viewerId).select('following').lean();
     // Ders filtresi yukarıda scope ile uygulandı.
     visibility = visibleNotesMatch(viewerId, viewer?.following);

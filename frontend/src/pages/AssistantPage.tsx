@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, ArrowUp, BellOff, Bot, CalendarClock, Check, FileText, Layers, List, ListChecks, Loader2, MessageCircle, Network, Plus, Square, SquarePen, Trash2, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ArrowUp, BellOff, Bot, Brain, CalendarClock, Check, Copy, FileText, Image as ImageIcon, Layers, List, ListChecks, Loader2, MessageCircle, Network, Plus, RotateCcw, Square, SquarePen, Trash2, X } from 'lucide-react';
+import Markdown from '@/components/ai/Markdown';
+import Modal from '@/components/common/Modal';
 import PageLayout from '@/components/layout/PageLayout';
 import Alert from '@/components/common/Alert';
 import { DESKTOP_QUERY, useMediaQuery } from '@/hooks/useMediaQuery';
@@ -10,7 +12,7 @@ import FigureCard from '@/components/ai/FigureCard';
 import SummaryCard from '@/components/ai/SummaryCard';
 import { useDialog } from '@/components/common/DialogProvider';
 import { useAppDispatch, useAppSelector } from '@/app/hooks';
-import { aiApi, useCancelExamReminderMutation, useGetExamReminderQuery, useDeleteAssistantChatMutation, useGetAiStatusQuery, useGetAssistantChatQuery, useGetAssistantChatsQuery } from '@/services/aiApi';
+import { aiApi, useAssistantMemoriesQuery, useDeleteAssistantMemoryMutation, useCancelExamReminderMutation, useGetExamReminderQuery, useDeleteAssistantChatMutation, useGetAiStatusQuery, useGetAssistantChatQuery, useGetAssistantChatsQuery } from '@/services/aiApi';
 import { useGetNoteQuery } from '@/services/notesApi';
 import { AssistantRequestError, streamAssistantMessage } from '@/lib/assistantStream';
 import { getErrorMessage } from '@/lib/getErrorMessage';
@@ -90,10 +92,12 @@ export default function AssistantPage() {
   const [input, setInput] = useState('');
   const [requestError, setRequestError] = useState<string | null>(null);
 
-  const send = async (raw: string, noteOverride?: string | null) => {
+  // regenerate: son cevap yeniden üretilir (son kullanıcı mesajı tekrar cevaplanır; "Regenerate" ve hata sonrası "Retry").
+  const send = async (raw: string, noteOverride?: string | null, regenerate = false) => {
     const message = raw.trim();
-    if (!message || streaming || !token) return;
-    setInput('');
+    if ((!message && !regenerate) || streaming || !token) return;
+    if (regenerate && !chatId) return;
+    if (!regenerate) setInput('');
     setRequestError(null);
 
     const controller = new AbortController();
@@ -105,7 +109,16 @@ export default function AssistantPage() {
       live?.finished && live.text
         ? [{ _id: `local-a-${Date.now()}`, role: 'assistant', text: live.text, sources: live.sources, cards: live.cards, incomplete: true, createdAt: new Date().toISOString() }]
         : [];
-    setThread((t) => ({ ...t, messages: [...t.messages, ...unfinished, userMessage] }));
+    if (regenerate) {
+      // Ekrandaki son cevap(lar) kaldırılır; sunucu da onları silip son mesajı yeniden cevaplar.
+      setThread((t) => {
+        const messages = [...t.messages];
+        while (messages.at(-1)?.role === 'assistant') messages.pop();
+        return { ...t, messages };
+      });
+    } else {
+      setThread((t) => ({ ...t, messages: [...t.messages, ...unfinished, userMessage] }));
+    }
     let reply: LiveReply = { chatId: chatId ?? null, text: '', steps: [], sources: [], cards: [], finished: false };
     const update = (patch: Partial<LiveReply> | ((r: LiveReply) => Partial<LiveReply>)) => {
       reply = { ...reply, ...(typeof patch === 'function' ? patch(reply) : patch) };
@@ -117,6 +130,7 @@ export default function AssistantPage() {
       await streamAssistantMessage({
         token,
         message,
+        regenerate,
         chatId: chatId ?? undefined,
         noteId: (noteOverride !== undefined ? noteOverride : noteContext) ?? undefined,
         signal: controller.signal,
@@ -174,6 +188,10 @@ export default function AssistantPage() {
       }
       if (error instanceof AssistantRequestError && !reply.text) {
         // Akış hiç başlamadı (hak bitti, sunucu kapalı...): mesaj geri kutuya konur.
+        if (regenerate) {
+          update({ finished: true, error: error.message });
+          return;
+        }
         setThread((t) => ({ ...t, messages: t.messages.filter((m) => m._id !== userMessage._id) }));
         setLive(null);
         setInput(message);
@@ -338,12 +356,19 @@ export default function AssistantPage() {
               )
             ) : (
               <ol className="space-y-4 lg:space-y-6">
-                {thread.messages.map((m) => (
+                {thread.messages.map((m, i) => (
                   <li key={m._id}>
                     {m.role === 'user' ? (
-                      <UserBubble text={m.text} />
+                      <UserBubble text={m.text} attachment={m.attachment} />
                     ) : (
-                      <AssistantReply text={m.text} sources={m.sources ?? []} cards={m.cards ?? []} incomplete={m.incomplete} onStudy={setStudy} />
+                      <AssistantReply
+                        text={m.text}
+                        sources={m.sources ?? []}
+                        cards={m.cards ?? []}
+                        incomplete={m.incomplete}
+                        onStudy={setStudy}
+                        onRegenerate={!live && !!chatId && i === thread.messages.length - 1 ? () => send('', noteContext, true) : undefined}
+                      />
                     )}
                   </li>
                 ))}
@@ -357,6 +382,7 @@ export default function AssistantPage() {
                       streaming={streaming}
                       error={live.error}
                       onStudy={setStudy}
+                      onRegenerate={live.finished && live.error && chatId ? () => send('', noteContext, true) : undefined}
                     />
                   </li>
                 )}
@@ -436,11 +462,16 @@ export default function AssistantPage() {
 function ChatList({ activeId, onNew, onPick, onDelete }: { activeId?: string; onNew: () => void; onPick: () => void; onDelete: (id: string) => void }) {
   const { data, isLoading } = useGetAssistantChatsQuery();
   const chats = data?.data.chats ?? [];
+  const [memoryOpen, setMemoryOpen] = useState(false);
   return (
     <nav aria-label="Assistant chats">
       <button type="button" onClick={onNew} className="btn-primary w-full justify-center py-2 text-sm">
         <Plus size={16} /> New chat
       </button>
+      <button type="button" onClick={() => setMemoryOpen(true)} className="mt-2 flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm text-gray-700 hover:bg-gray-100">
+        <Brain size={15} className="text-navy-600" /> What the assistant remembers
+      </button>
+      {memoryOpen && <MemoryModal onClose={() => setMemoryOpen(false)} />}
       <p className="mt-4 px-2 text-xs font-semibold uppercase tracking-wide text-gray-400">Recent</p>
       {isLoading ? (
         <p className="px-2 py-2 text-sm text-gray-400">Loading…</p>
@@ -492,11 +523,12 @@ function MobileChatList({
 }) {
   const { data, isLoading } = useGetAssistantChatsQuery();
   const chats = data?.data.chats ?? [];
+  const [memoryOpen, setMemoryOpen] = useState(false);
   useEffect(() => {
-    const onKey = (e: globalThis.KeyboardEvent) => e.key === 'Escape' && onClose();
+    const onKey = (e: globalThis.KeyboardEvent) => e.key === 'Escape' && !memoryOpen && onClose();
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, memoryOpen]);
 
   return (
     <div role="dialog" aria-modal="true" aria-label="Your chats" className="sheet-up fixed inset-0 z-[59] flex flex-col bg-gray-100 pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)]">
@@ -509,6 +541,10 @@ function MobileChatList({
       <button type="button" onClick={onNew} className="mx-4 mb-2 flex items-center gap-2 rounded-xl bg-navy-50 p-3 text-[15px] font-bold text-navy-700 active:opacity-75">
         <Plus size={18} /> New chat
       </button>
+      <button type="button" onClick={() => setMemoryOpen(true)} className="mx-4 mb-2 flex items-center gap-2 rounded-xl bg-white p-3 text-[15px] font-semibold text-gray-800 active:opacity-75">
+        <Brain size={18} className="text-navy-600" /> What the assistant remembers
+      </button>
+      {memoryOpen && <MemoryModal onClose={() => setMemoryOpen(false)} />}
       {isLoading ? (
         <div className="flex flex-1 items-center justify-center text-navy-600">
           <Loader2 size={22} className="animate-spin" />
@@ -696,10 +732,23 @@ function Composer({
   );
 }
 
-function UserBubble({ text: raw }: { text: string }) {
+function UserBubble({ text: raw, attachment }: { text: string; attachment?: AssistantMessage['attachment'] }) {
   const text = raw.replace(EXAM_PREFIX_RE, '');
   return (
-    <div className="flex justify-end">
+    <div className="flex flex-col items-end gap-1.5">
+      {attachment && (
+        // Fotoğraflar tek PDF olarak saklanır: kart notu açar.
+        <Link
+          to={`/notes/${attachment.noteId}`}
+          className="inline-flex max-w-[85%] items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-gray-700 hover:border-navy-300"
+        >
+          <ImageIcon size={16} className="shrink-0 text-navy-600" />
+          <span className="truncate">
+            {attachment.pages ? `${attachment.pages} photo${attachment.pages > 1 ? 's' : ''}` : 'Photos'}
+            {attachment.title ? ` · ${attachment.title}` : ''}
+          </span>
+        </Link>
+      )}
       <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-[4px] bg-navy-600 px-3.5 py-2.5 text-[15px] leading-[21px] text-white lg:rounded-br-md lg:px-4 lg:leading-normal">{text}</p>
     </div>
   );
@@ -714,6 +763,7 @@ function AssistantReply({
   incomplete,
   error,
   onStudy,
+  onRegenerate,
 }: {
   text: string;
   sources: AssistantSource[];
@@ -723,7 +773,19 @@ function AssistantReply({
   incomplete?: boolean;
   error?: string;
   onStudy: (study: StudyRequest) => void;
+  // Sadece son cevapta: cevabı yeniden üretir (hata / yarım cevapta "Retry").
+  onRegenerate?: () => void;
 }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text.replace(/[ \t]*\[\d{1,2}\]/g, '').trim());
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // Pano izni yoksa sessizce geçilir.
+    }
+  };
   // Akış bitince sadece cevapta atıf yapılan kaynaklar listelenir.
   const cited = new Set([...text.matchAll(/\[(\d{1,2})\]/g)].map((m) => Number(m[1])));
   const shownSources = streaming ? [] : sources.filter((s) => cited.has(s.n));
@@ -750,7 +812,7 @@ function AssistantReply({
             <Loader2 size={14} className="animate-spin" /> Thinking…
           </p>
         )}
-        {text && <RichText text={text} />}
+        {text && <Markdown text={text} />}
         {streaming && text && <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-gray-400 align-middle" aria-hidden="true" />}
 
         {/* Çizilen şekiller tam genişlikte, çalışma / bilgi haritası kartları altında yan yana */}
@@ -812,6 +874,29 @@ function AssistantReply({
 
         {(error || incomplete) && (
           <p className="mt-2 text-sm text-amber-700">{error ?? 'This answer was cut off.'}</p>
+        )}
+
+        {!streaming && (text || onRegenerate) && (
+          <div className="mt-2 flex items-center gap-1 text-gray-400">
+            {text && (
+              <button type="button" onClick={copy} aria-label="Copy answer" title="Copy" className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs hover:bg-gray-200/70 hover:text-gray-700">
+                {copied ? <Check size={14} /> : <Copy size={14} />}
+                {copied && <span>Copied</span>}
+              </button>
+            )}
+            {onRegenerate && (
+              <button
+                type="button"
+                onClick={onRegenerate}
+                aria-label={error || incomplete ? 'Retry' : 'Regenerate answer'}
+                title={error || incomplete ? 'Retry' : 'Regenerate'}
+                className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs hover:bg-gray-200/70 hover:text-gray-700"
+              >
+                <RotateCcw size={14} />
+                {(error || incomplete) && <span>Retry</span>}
+              </button>
+            )}
+          </div>
         )}
       </div>
     </div>
@@ -949,50 +1034,42 @@ const groupByNote = (sources: AssistantSource[]) => {
 
 const sourceLink = (source: AssistantSource) => `/notes/${source.note._id}${source.page ? `?page=${source.page}` : ''}`;
 
-// Asistanın düz metni: boş satırla ayrılan paragraflar, "- " / "1. " ile başlayan satırlar liste, [n] kaynak
-// atfı (kaynağın sayfasına gider). Markdown kalın / başlık işaretleri temizlenir.
-const LIST_ITEM = /^\s*([-•*]|\d+[.)])\s+/;
-
-function RichText({ text }: { text: string }) {
-  // Ardışık madde satırları bir liste, diğer satırlar paragraf olur ("Üç türü var:" + altındaki maddeler gibi).
-  // Boş satır grubu kapatır: sonraki satır (aynı türden olsa da) yeni paragraf / liste başlatır.
-  const groups: { list: boolean; lines: string[]; closed: boolean }[] = [];
-  for (const block of stripCitations(text).replace(/\*\*|__/g, '').replace(/^#+\s*/gm, '').split(/\n\s*\n/)) {
-    for (const line of block.split('\n').filter((l) => l.trim())) {
-      const list = LIST_ITEM.test(line);
-      const last = groups.at(-1);
-      if (last && !last.closed && last.list === list) last.lines.push(line);
-      else groups.push({ list, lines: [line], closed: false });
-    }
-    const last = groups.at(-1);
-    if (last) last.closed = true;
-  }
+// Asistanın kalıcı hafızası: öğrencinin kaydettirdiği tercihler / bilgiler; buradan silinebilir.
+function MemoryModal({ onClose }: { onClose: () => void }) {
+  const { data, isLoading, isError, error } = useAssistantMemoriesQuery();
+  const [remove, { isLoading: removing }] = useDeleteAssistantMemoryMutation();
+  const memories = data?.data.memories ?? [];
   return (
-    <div className="space-y-2.5 text-[15px] leading-relaxed text-gray-800">
-      {groups.map(({ list, lines }, i) => {
-        if (list) {
-          const ordered = /^\s*\d/.test(lines[0]);
-          const ListTag = ordered ? 'ol' : 'ul';
-          return (
-            <ListTag key={i} className={`space-y-1 pl-5 ${ordered ? 'list-decimal' : 'list-disc'}`}>
-              {lines.map((l, j) => (
-                <li key={j} className="break-words">
-                  {l.replace(LIST_ITEM, '')}
-                </li>
-              ))}
-            </ListTag>
-          );
-        }
-        return (
-          <p key={i} className="whitespace-pre-line break-words">
-            {lines.join('\n').trim()}
-          </p>
-        );
-      })}
-    </div>
+    <Modal title="What the assistant remembers" onClose={onClose} size="sm">
+      <p className="text-sm text-gray-500">
+        Ask the assistant to remember something (“remember that I prefer short answers”) and it will use it in every chat. You can remove items here or ask it to forget them.
+      </p>
+      {isLoading ? (
+        <p className="mt-4 flex items-center gap-2 text-sm text-gray-500">
+          <Loader2 size={15} className="animate-spin" /> Loading…
+        </p>
+      ) : isError ? (
+        <Alert className="mt-4">{getErrorMessage(error)}</Alert>
+      ) : !memories.length ? (
+        <p className="mt-4 rounded-lg bg-gray-50 px-3 py-3 text-sm text-gray-500">Nothing saved yet.</p>
+      ) : (
+        <ul className="mt-4 space-y-1.5">
+          {memories.map((m) => (
+            <li key={m._id} className="flex items-start gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-800">
+              <span className="min-w-0 flex-1 break-words">{m.text}</span>
+              <button
+                type="button"
+                disabled={removing}
+                onClick={() => void remove(m._id)}
+                aria-label={`Forget: ${m.text}`}
+                className="shrink-0 rounded p-1 text-gray-400 hover:bg-red-50 hover:text-red-600"
+              >
+                <Trash2 size={14} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Modal>
   );
 }
-
-// [n] atıfları metinde gösterilmez: kaynak sayfalar cevabın altında listelenir. Model yine [n] yazar, çünkü
-// backend altta hangi kaynakların listeleneceğini bu atıflardan seçer.
-const stripCitations = (text: string) => text.replace(/[ \t]*\[\d{1,2}\]/g, '');

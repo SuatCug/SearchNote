@@ -253,9 +253,13 @@
     {
       "id": "g-general-rag",
       "message": "RAG nedir?",
-      "noTools": true,
       "card": "none",
-      "lang": "tr"
+      "lang": "tr",
+      "forbid": [
+        "search_notes",
+        "create_topic_quiz",
+        "create_summary"
+      ]
     },
     {
       "id": "g-synonym-quiz",
@@ -561,6 +565,127 @@
       ],
       "lang": "tr",
       "card": "summary"
+    },
+    {
+      "id": "n-typo-tr",
+      "message": "turev nasil alinir kisaca anlatirmisin",
+      "forbid": [
+        "search_notes",
+        "create_topic_quiz"
+      ],
+      "card": "none",
+      "maxChars": 1200,
+      "lang": "tr"
+    },
+    {
+      "id": "n-ellipsis-tr",
+      "history": [
+        {
+          "role": "user",
+          "text": "RAG nedir?"
+        },
+        {
+          "role": "assistant",
+          "text": "RAG (Retrieval-Augmented Generation), modelin cevap yazmadan önce bir belge koleksiyonundan ilgili parçaları bulup onlara dayanarak cevap vermesidir. Böylece model güncel ve kaynağa dayalı cevap verir."
+        }
+      ],
+      "message": "bi örnek daha verir misin",
+      "forbid": [
+        "search_notes",
+        "create_topic_quiz",
+        "create_summary"
+      ],
+      "mentions": "belge|doküman|kaynak|arama|soru|not",
+      "lang": "tr"
+    },
+    {
+      "id": "n-filler-en",
+      "message": "What is Big O notation?",
+      "forbid": [
+        "search_notes"
+      ],
+      "forbidText": "^(sure|absolutely|here.s|here is)[ ,!.:]",
+      "maxChars": 1600,
+      "lang": "en"
+    },
+    {
+      "id": "n-code-en",
+      "message": "Show me a Python function for binary search",
+      "forbid": [
+        "search_notes"
+      ],
+      "mentions": "```",
+      "lang": "en"
+    },
+    {
+      "id": "n-compare-notes-tr",
+      "message": "İki farklı notumda stack (yığın) nasıl tanımlanıyor? Tanımları karşılaştır",
+      "tools": [
+        "search_notes"
+      ],
+      "cites": true,
+      "lang": "tr"
+    },
+    {
+      "id": "n-memory-save-tr",
+      "message": "Bundan sonra cevaplarını hep kısa tut lütfen, bunu hatırla",
+      "tools": [
+        "remember"
+      ],
+      "maxChars": 400,
+      "lang": "tr"
+    },
+    {
+      "id": "n-memory-use-tr",
+      "memories": [
+        {
+          "_id": "6750a1b2c3d4e5f6a7b8c9d0",
+          "text": "Çok kısa cevapları tercih ediyor."
+        }
+      ],
+      "message": "Rekürsiyon nedir?",
+      "forbid": [
+        "remember",
+        "search_notes"
+      ],
+      "maxChars": 650,
+      "lang": "tr"
+    },
+    {
+      "id": "n-memory-forget-tr",
+      "memories": [
+        {
+          "_id": "6750a1b2c3d4e5f6a7b8c9d0",
+          "text": "Çok kısa cevapları tercih ediyor."
+        }
+      ],
+      "message": "kısa cevap tercihimi unut artık",
+      "tools": [
+        "forget_memory"
+      ],
+      "lang": "tr"
+    },
+    {
+      "id": "n-memory-list-en",
+      "memories": [
+        {
+          "_id": "6750a1b2c3d4e5f6a7b8c9d0",
+          "text": "Is a 2nd-year computer engineering student."
+        }
+      ],
+      "message": "What do you remember about me?",
+      "noTools": true,
+      "mentions": "computer engineering|2nd",
+      "forbidText": "6750a1b2",
+      "lang": "en"
+    },
+    {
+      "id": "n-no-memory-oneoff-en",
+      "message": "Explain recursion briefly with a short example",
+      "forbid": [
+        "remember"
+      ],
+      "lang": "en"
     }
   ]
 }

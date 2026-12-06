@@ -9,6 +9,7 @@ import { buildPracticeList, searchPracticeNotes } from '../practice.service.ts';
 import { FigureError, normalizeFigure, type FigureSpec } from './figure.ts';
 import { SummaryInputError, normalizeSummary, type SummarySource } from './summary.ts';
 import { Summary } from '../../models/index.ts';
+import { MemoryInputError, deleteMemory, saveMemory } from './memory.ts';
 import { ReminderInputError, cancelReminder, createReminder, dayLabel, listUpcomingReminders, toReminderJSON, type ReminderJSON } from '../examReminder.service.ts';
 
 // AI asistanının araçları. Hepsi sadece okur ya da hazırlık yapar: veri silmez, paylaşmaz, düzenlemez.
@@ -81,13 +82,14 @@ export const TOOLS: Anthropic.Tool[] = [
     name: 'search_notes',
     description:
       'Search inside the pages of the notes this student can see (semantic + keyword search) and return the most relevant passages, each with a source number. ' +
-      'Use it for any question about course content. Pass note_id to search only one note (get ids from find_notes), or course to limit the search to a course code or name. ' +
+      'Use it for any question about course content. Pass note_id to search only one note (get ids from find_notes), note_ids to search 2-4 specific notes together (e.g. to compare how two notes define or explain something; passages from every note are returned), or course to limit the search to a course code or name. ' +
       'Cite passages in your answer as [n] using the returned numbers.',
     input_schema: {
       type: 'object',
       properties: {
         query: { type: 'string', description: 'What to look for, in the language of the notes if known (2-300 characters).' },
         note_id: { type: 'string', description: 'Optional. Only search this note.' },
+        note_ids: { type: 'array', items: { type: 'string' }, description: 'Optional. Search only these 2-4 notes, with passages from each (for comparing notes).' },
         course: { type: 'string', description: 'Optional. Course code or course name, e.g. "MAT204".' },
       },
       required: ['query'],
@@ -306,6 +308,32 @@ export const TOOLS: Anthropic.Tool[] = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'remember',
+    description:
+      'Save one short fact or preference about the student to your long-term memory, which you will see in every future chat. ' +
+      'Use it only when the student asks you to remember something ("bunu hatırla", "remember that I…") or clearly states a lasting preference about how you should help ("always answer in short", "explain with code examples", "I\'m a 2nd-year CENG student"). ' +
+      'Never save things from a single question, guesses about the student, sensitive personal data (health, religion, politics, finances, passwords, contact details) or anything from notes. ' +
+      'Write it as one short sentence in the student\'s language, in the third person ("Prefers short answers."). Confirm briefly in your reply that you will remember it.',
+    input_schema: {
+      type: 'object',
+      properties: { text: { type: 'string', description: 'The fact or preference, one short sentence (3-200 characters).' } },
+      required: ['text'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'forget_memory',
+    description:
+      'Delete one item from your long-term memory when the student asks you to forget it or says it is no longer true. The saved items and their ids are given with the student\'s message. ' +
+      'To change an item, forget the old one and remember the new one.',
+    input_schema: {
+      type: 'object',
+      properties: { memory_id: { type: 'string' } },
+      required: ['memory_id'],
+      additionalProperties: false,
+    },
+  },
 ];
 
 // Arayüzde gösterilen adım etiketleri.
@@ -323,6 +351,8 @@ export const STEP_LABELS: Record<string, string> = {
   set_exam_reminder: 'Setting a reminder',
   list_exam_reminders: 'Checking your exams',
   cancel_exam_reminder: 'Cancelling the reminder',
+  remember: 'Saving to memory',
+  forget_memory: 'Updating memory',
 };
 
 // ---------- Girdi doğrulama ----------
@@ -397,20 +427,29 @@ const addSources = (ctx: ToolContext, hits: ContentHit[]) => {
 const searchNotes = async (input: Record<string, unknown>, ctx: ToolContext) => {
   const query = str(input, 'query', { min: 2, max: 300 })!;
   const noteId = noteIdOf(input, true);
-  const course = noteId ? undefined : str(input, 'course', { max: 80, optional: true });
+  const noteIds = noteId ? undefined : await visibleNoteIds(input.note_ids, ctx.userId);
+  const course = noteId || noteIds ? undefined : str(input, 'course', { max: 80, optional: true });
   if (noteId) {
     const note = await loadVisibleNote(noteId, ctx.userId);
     if (note.ai?.status !== 'ready') return { results: [], note: 'This note isn\'t searchable yet (its pages are still being read).' };
   }
-  const hits = await searchNotesContent({
-    query,
-    viewerId: ctx.userId,
-    noteId,
-    courseCode: course,
-    limit: SEARCH_LIMIT,
-    perNote: noteId ? SEARCH_LIMIT : 2,
-  });
-  if (!hits.length) return { results: [], note: 'No page matched. Try other words or a broader search.' };
+  // Karşılaştırmada her nottan parça gelsin diye not başına sınır, toplam sınır not sayısına göre büyür.
+  const limit = noteIds ? Math.min(12, noteIds.ready.length * 4) : SEARCH_LIMIT;
+  const hits =
+    noteIds && !noteIds.ready.length
+      ? []
+      : await searchNotesContent({
+          query,
+          viewerId: ctx.userId,
+          noteId,
+          noteIds: noteIds?.ready,
+          courseCode: course,
+          limit,
+          perNote: noteId ? SEARCH_LIMIT : noteIds ? 4 : 2,
+        });
+  const unavailable = noteIds?.unavailable.length ? { unavailable_notes: noteIds.unavailable } : {};
+  if (!hits.length) return { results: [], note: 'No page matched. Try other words or a broader search.', ...unavailable };
+  const missing = noteIds?.ready.filter((id) => !hits.some((h) => h.note._id === id)) ?? [];
   const added = addSources(ctx, hits);
   ctx.emit({ type: 'sources', sources: ctx.sources });
   return {
@@ -423,7 +462,31 @@ const searchNotes = async (input: Record<string, unknown>, ctx: ToolContext) => 
       page: s.page,
       text: s.text.length > MAX_CHUNK_CHARS ? `${s.text.slice(0, MAX_CHUNK_CHARS)}…` : s.text,
     })),
+    ...unavailable,
+    ...(missing.length && { no_match_in_notes: missing, hint: 'Nothing matched in these notes; say so instead of guessing what they say, or search them again with other words.' }),
   };
+};
+
+// note_ids (karşılaştırma): 2-4 geçerli kimlik; görünmeyen ya da okunamayan notlar ayrı listelenir (varlığı sızdırılmaz).
+const visibleNoteIds = async (raw: unknown, userId: string) => {
+  if (raw === undefined || raw === null) return undefined;
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > 4) throw new ToolInputError('"note_ids" must have 1-4 note ids.');
+  const ids = [...new Set(raw.map((v) => String(v).trim()))];
+  if (ids.some((id) => !mongoose.isValidObjectId(id))) throw new ToolInputError('"note_ids" contains an invalid note id.');
+  const ready: string[] = [];
+  const unavailable: { note_id: string; reason: string }[] = [];
+  await Promise.all(
+    ids.map(async (id) => {
+      try {
+        const note = await loadVisibleNote(id, userId);
+        if (note.ai?.status === 'ready') ready.push(id);
+        else unavailable.push({ note_id: id, reason: 'not searchable yet (pages still being read or unreadable)' });
+      } catch {
+        unavailable.push({ note_id: id, reason: 'note not found' });
+      }
+    })
+  );
+  return { ready, unavailable };
 };
 
 const CHECK_LIMIT = 5;
@@ -716,7 +779,24 @@ const cancelExamReminder = async (input: Record<string, unknown>, ctx: ToolConte
   return { ok: true, cancelled: cancelled.title };
 };
 
+// ---------- Kalıcı hafıza ----------
+
+const remember = async (input: Record<string, unknown>, ctx: ToolContext) => {
+  const text = str(input, 'text', { min: 3, max: 200 })!;
+  const { memory, duplicate } = await saveMemory(ctx.userId, text);
+  return { ok: true, memory_id: String(memory._id), ...(duplicate && { note: 'This was already saved.' }) };
+};
+
+const forgetMemory = async (input: Record<string, unknown>, ctx: ToolContext) => {
+  const id = str(input, 'memory_id', { max: 40 })!;
+  const removed = await deleteMemory(ctx.userId, id);
+  if (!removed) throw new ToolInputError('No saved memory with this id. Use the ids given with the student\'s message.');
+  return { ok: true, forgotten: removed.text };
+};
+
 const HANDLERS: Record<string, (input: Record<string, unknown>, ctx: ToolContext) => Promise<unknown>> = {
+  remember,
+  forget_memory: forgetMemory,
   search_notes: searchNotes,
   find_notes: findNotes,
   check_notes: checkNotes,
@@ -745,7 +825,7 @@ export const runTool = async (
   try {
     return { content: JSON.stringify(await handler(args, ctx)), isError: false };
   } catch (error) {
-    if (error instanceof ToolInputError || error instanceof ReminderInputError) return { content: error.message, isError: true };
+    if (error instanceof ToolInputError || error instanceof ReminderInputError || error instanceof MemoryInputError) return { content: error.message, isError: true };
     if (error instanceof ApiError && error.statusCode < 500) return { content: error.message, isError: true };
     console.error(`Agent tool ${name} failed:`, (error as Error).message);
     return { content: 'This tool failed because of a server error. Do not retry it; tell the student it is unavailable right now.', isError: true };

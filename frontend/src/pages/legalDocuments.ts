@@ -255,7 +255,7 @@ const privacy: LegalDocument = {
         {
           heading: 'AI study tools',
           blocks: [
-            'When you use search inside notes, quizzes, flashcards, the knowledge map or the study assistant, we keep your quiz answers and the topics they cover, the quizzes and flashcards made from a note, and how many AI requests you made each day. Study assistant chats are saved so you can come back to them: your messages, the assistant’s replies and the notes it pointed to. Only you can see your chats, and you can delete any of them.',
+            'When you use search inside notes, quizzes, flashcards, the knowledge map or the study assistant, we keep your quiz answers and the topics they cover, the quizzes and flashcards made from a note, and how many AI requests you made each day. Study assistant chats are saved so you can come back to them: your messages, the assistant’s replies and the notes it pointed to. Only you can see your chats, and you can delete any of them. If you ask the assistant to remember something (for example that you prefer short answers), it saves that short note so it can use it in your future chats; you can see and remove these notes under “What the assistant remembers” or ask the assistant to forget them.',
           ],
         },
         {
@@ -334,7 +334,7 @@ const privacy: LegalDocument = {
           'Brevo: delivers our emails.',
           'Google: provides "Continue with Google" and the fonts on the website.',
           'Expo: delivers push notifications to the mobile app.',
-          'Anthropic: provides the AI model behind search answers, quizzes, flashcards and the study assistant, and reads the text of scanned or photographed notes. It receives your question or chat message, the earlier messages of that chat, and the note pages needed to answer.',
+          'Anthropic: provides the AI model behind search answers, quizzes, flashcards and the study assistant, and reads the text of scanned or photographed notes. It receives your question or chat message, the earlier messages of that chat (or a summary of older ones), anything you asked the assistant to remember, and the note pages needed to answer.',
           'Voyage AI: turns note pages and search questions into numbers so related pages can be found.',
         ],
         'Some of these services keep data on servers outside Türkiye. The KVKK Notice explains this in more detail.',
@@ -361,7 +361,7 @@ const privacy: LegalDocument = {
           'Edit your profile, or remove your profile photo, at any time.',
           'Change the audience of a note, or delete any note or comment you posted.',
           'Remove followers and block users.',
-          'Delete any of your study assistant chats.',
+          'Delete any of your study assistant chats, and anything you asked the assistant to remember.',
           'Choose which push notifications you get in the mobile app.',
           'Delete your account in Settings.',
         ],
@@ -399,7 +399,7 @@ const kvkk: LegalDocument = {
           'Account security: your password (stored only as a one-way hash), one-time email codes for verification, password reset and account deletion (also stored as hashes), and your Google account ID if you use "Continue with Google".',
           'Content and activity: notes and uploaded files, comments, likes, saved notes, follows, blocked users, study groups and favorite groups, group and direct messages, reports you submit and contact form messages.',
           'Usage: when you were last active, your online status and message read receipts, in-app notifications, and on the mobile app your push notification token and notification preferences.',
-          'Study activity: your questions to the AI tools, study assistant chats, quiz answers and the topics they cover, the knowledge map built from them, and how many AI requests you make each day.',
+          'Study activity: your questions to the AI tools, study assistant chats and anything you ask the assistant to remember, quiz answers and the topics they cover, the knowledge map built from them, and how many AI requests you make each day.',
         ],
       ],
     },
@@ -468,7 +468,7 @@ const kvkk: LegalDocument = {
     {
       heading: 'How long we keep it',
       blocks: [
-        'We keep your data while your account is open. When you delete your account from Settings, your profile, notes and files, comments, likes, group and direct messages, notifications and reports are permanently deleted, and you are removed from other users\' follower and block lists. Study groups you founded are handed over to their oldest member, or deleted if no members remain. Contact form messages are kept without a link to your account. Your study assistant chats, quiz answers and AI usage counts are deleted with your account. Study assistant chats are also deleted automatically 90 days after their last message, daily AI usage counts after 3 days, in-app notifications after 90 days, and one-time email codes expire shortly after they are sent.',
+        'We keep your data while your account is open. When you delete your account from Settings, your profile, notes and files, comments, likes, group and direct messages, notifications and reports are permanently deleted, and you are removed from other users\' follower and block lists. Study groups you founded are handed over to their oldest member, or deleted if no members remain. Contact form messages are kept without a link to your account. Your study assistant chats, what you asked the assistant to remember, quiz answers and AI usage counts are deleted with your account. Study assistant chats are also deleted automatically 90 days after their last message, daily AI usage counts after 3 days, in-app notifications after 90 days, and one-time email codes expire shortly after they are sent.',
       ],
     },
     {
