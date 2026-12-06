@@ -74,6 +74,11 @@ const grade = (c: EvalCase, result: Awaited<ReturnType<typeof runAgent>>) => {
   if (c.card === 'figure' && !result.cards.some((card) => card.type === 'figure')) failures.push('no figure');
   if (c.card === 'summary' && !result.cards.some((card) => card.type === 'summary')) failures.push('no summary');
   if (c.card === 'quiz' &&!result.cards.some((card) => card.type === 'quiz')) failures.push('no topic quiz');
+  // Konu quizinde her sorunun adım adım çözümü olmalı (yoksa 'Show step-by-step solution' düğmesi çıkmaz).
+  for (const card of result.cards) if (card.type === 'quiz') {
+    const missing = (card.questions ?? []).filter((q) => !q.solution).length;
+    if (missing) failures.push(missing + ' quiz question(s) without a solution');
+  }
   if (c.studyKind && studyCards.length && !studyCards.some((card) => card.studyKind === c.studyKind)) {
     failures.push(`card kind ${studyCards.map((card) => card.studyKind).join(',')} ≠ ${c.studyKind}`);
   }

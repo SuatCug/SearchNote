@@ -15,7 +15,7 @@ const AGENT_MODEL = process.env.AGENT_MODEL || AI_MODEL;
 const MAX_TOOL_TURNS = 5;
 const MAX_TOKENS = 8000;
 // Prompt ya da araç açıklaması değişince artırın: loglarda hangi sürümün çalıştığı görünür (eval sonuçlarıyla eşleştirmek için).
-export const PROMPT_VERSION = '2026-12-06.2';
+export const PROMPT_VERSION = '2026-12-06.3';
 
 const SYSTEM = `You are the study assistant inside SearchNote, a note-sharing app for university students. You help one signed-in student study: you explain course topics yourself, like a good tutor, and you can also work with the notes they can see.
 
